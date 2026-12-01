@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventario</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="login" class="hidden">
+  <form id="loginForm" class="card login-card">
+    <h1>Inventario</h1>
+    <label>Contraseña<input type="password" name="password" autocomplete="current-password" required></label>
+    <button type="submit">Entrar</button>
+    <p class="error" id="loginError"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <strong>Inventario</strong>
+    <nav>
+      <button data-tab="inicio" class="active">Inicio</button>
+      <button data-tab="movimiento">Registrar</button>
+      <button data-tab="productos">Productos</button>
+      <button data-tab="reporte">Reporte</button>
+    </nav>
+    <button id="logout" class="link">Salir</button>
+  </header>
+
+  <main>
+    <section id="tab-inicio">
+      <div class="stats" id="stats"></div>
+      <div class="card">
+        <h2>Stock bajo</h2>
+        <div id="lowStock"></div>
+      </div>
+      <div class="card">
+        <h2>Movimientos de hoy</h2>
+        <div id="todayMovs"></div>
+      </div>
+    </section>
+
+    <section id="tab-movimiento" class="hidden">
+      <form id="movForm" class="card">
+        <h2>Registrar movimiento</h2>
+        <div class="segmented" id="movType">
+          <button type="button" data-type="salida" class="active">Salida / venta</button>
+          <button type="button" data-type="entrada">Entrada / compra</button>
+          <button type="button" data-type="ajuste">Ajuste</button>
+        </div>
+        <label>Producto
+          <input list="productList" id="movProductInput" placeholder="Busca por nombre o código" required autocomplete="off">
+          <datalist id="productList"></datalist>
+        </label>
+        <p class="hint" id="movStockHint"></p>
+        <div class="row">
+          <label>Cantidad<input type="number" step="any" name="quantity" required></label>
+          <label>Precio unitario<input type="number" step="any" name="unit_price" placeholder="Automático"></label>
+        </div>
+        <p class="hint hidden" id="ajusteHint">En un ajuste usa números negativos para restar (pérdida, daño) y positivos para sumar.</p>
+        <div class="row">
+          <label>Fecha y hora<input type="datetime-local" name="occurred_at"></label>
+          <label>Nota<input name="note" placeholder="Opcional"></label>
+        </div>
+        <button type="submit">Guardar</button>
+        <p class="error" id="movError"></p>
+        <p class="ok" id="movOk"></p>
+      </form>
+      <div class="card">
+        <h2>Últimos movimientos</h2>
+        <div id="recentMovs"></div>
+      </div>
+    </section>
+
+    <section id="tab-productos" class="hidden">
+      <div class="card">
+        <div class="toolbar">
+          <h2>Productos</h2>
+          <input id="productSearch" placeholder="Buscar…">
+          <button id="newProduct">+ Nuevo producto</button>
+        </div>
+        <div id="productTable"></div>
+      </div>
+    </section>
+
+    <section id="tab-reporte" class="hidden">
+      <div class="card">
+        <div class="toolbar">
+          <h2>Reporte mensual</h2>
+          <input type="month" id="reportMonth">
+          <a id="csvLink" class="button secondary" href="#">Descargar Excel (CSV)</a>
+        </div>
+        <div class="stats" id="reportStats"></div>
+      </div>
+      <div class="card">
+        <h2>Día a día</h2>
+        <div id="reportDays"></div>
+      </div>
+      <div class="card">
+        <h2>Resumen por producto</h2>
+        <div id="reportProducts"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="productDialog">
+  <form id="productForm" method="dialog">
+    <h2 id="productDialogTitle">Producto</h2>
+    <input type="hidden" name="id">
+    <label>Nombre<input name="name" required></label>
+    <div class="row">
+      <label>Código / SKU<input name="sku"></label>
+      <label>Categoría<input name="category" list="categoryList"></label>
+      <datalist id="categoryList"></datalist>
+    </div>
+    <div class="row">
+      <label>Unidad<input name="unit" value="und"></label>
+      <label>Stock mínimo<input type="number" step="any" name="min_stock" value="0"></label>
+    </div>
+    <div class="row">
+      <label>Precio de costo<input type="number" step="any" name="cost_price" value="0"></label>
+      <label>Precio de venta<input type="number" step="any" name="sale_price" value="0"></label>
+    </div>
+    <label id="initialStockLabel">Stock inicial<input type="number" step="any" name="initial_stock" value="0"></label>
+    <p class="error" id="productError"></p>
+    <div class="actions">
+      <button type="button" class="secondary" id="cancelProduct">Cancelar</button>
+      <button type="submit">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
