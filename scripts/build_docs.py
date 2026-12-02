@@ -46,6 +46,11 @@ html = patch(html, [
         <p class="error" id="impError"></p>
         <p class="hint" id="impResult"></p>
       </div>
+      <div class="card">
+        <h2>Ventas diarias de SEVEN</h2>
+        <p class="hint" style="margin:0 0 8px">Los archivos que subes quedan guardados aquí, por día. Toca uno para ver el detalle o descargarlo.</p>
+        <div id="salesFiles"></div>
+      </div>
 '''),
     ('<dialog id="photoDialog"', '<dialog id="impDialog" class="imp-dialog"><div id="impBody"></div></dialog>\n<dialog id="photoDialog"'),
     ('<script src="app.js"></script>', '<script src="local-api.js"></script>\n<script src="app.js"></script>\n<script src="import-sales.js"></script>'),
@@ -68,7 +73,17 @@ css = open(SRC + 'styles.css').read() + '''
 .imp-half { display: flex; flex-direction: row; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap; margin: 0; }
 .imp-half input { width: auto; }
 .imp-warn { background: var(--field); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
-.imp-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.imp-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+.sf-month + .sf-month { margin-top: 14px; }
+.sf-mhead { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sf-mhead span:first-child { display: inline-block; font-weight: 600; color: var(--ink); }
+.sf-mhead span:first-child::first-letter { text-transform: uppercase; }
+.sf-row { cursor: pointer; }
+.sf-row:hover .sf-day { text-decoration: underline; text-underline-offset: 3px; }
+.sf-day::first-letter, .sf-title::first-letter { text-transform: uppercase; }
+.sf-title { font-size: 20px; margin: 2px 0 6px; }
+.sf-table td { font-size: 14px; } .sf-table td small { color: var(--muted); font-size: 11px; }
+.sf-table tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 '''
 open(DST + 'styles.css', 'w').write(css)
 

@@ -11,7 +11,7 @@
     $('#impError').textContent = '';
     try {
       reports = [];
-      for (const f of files) reports.push(localStore.parseNdr(await f.arrayBuffer(), f.name));
+      for (const f of files) { const buf = await f.arrayBuffer(); reports.push({ ...localStore.parseNdr(buf, f.name), bytes: buf }); }
       reports.sort((a, b) => a.from.localeCompare(b.from));
       preview = await localStore.salesPreview(reports);
       render();
@@ -80,7 +80,59 @@
       if (r.removed) parts.push(`se borraron ${r.removed} ventas que ya estaban`);
       $('#impResult').textContent = 'Listo: ' + parts.join(' · ') + '.';
       await loadProducts();
+      loadSalesFiles();
     } catch (err) { $('#impDlgError').textContent = err.message; }
     $('#impGo').disabled = false;
   }
+
+  // ---------- Archivos de ventas diarias ----------
+  const dayLabel = (s) => new Date(s + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' });
+  let files = [];
+  async function loadSalesFiles() {
+    files = await localStore.salesFiles();
+    const box = $('#salesFiles');
+    if (!files.length) { box.innerHTML = '<p class="empty">Todavía no has subido archivos de ventas.</p>'; return; }
+    const months = new Map();
+    for (const f of files) { const k = f.from.slice(0, 7); if (!months.has(k)) months.set(k, []); months.get(k).push(f); }
+    box.innerHTML = [...months.entries()].reverse().map(([m, fs]) => {
+      const title = new Date(m + '-15T12:00:00').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' });
+      const tot = fs.reduce((s, f) => s + (f.sum ?? f.total ?? 0), 0);
+      return `<div class="sf-month"><div class="sf-mhead"><span>${esc(title)}</span><span>${fs.length} ${fs.length === 1 ? 'día' : 'días'} · ${fmtMoney(tot)}</span></div>
+        <ul class="list">${fs.map((f) => `<li class="sf-row" data-sf="${f.id}">
+          <div class="grow"><span class="sf-day">${esc(f.from === f.to ? dayLabel(f.from) : dayLabel(f.from) + ' a ' + dayLabel(f.to))}</span>
+            <small>${esc(f.point)} · ${(f.lines || []).length || f.movements} líneas · subido ${esc(new Date(f.created_at).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}</small></div>
+          <strong>${fmtMoney(f.sum ?? f.total)}</strong></li>`).join('')}</ul></div>`;
+    }).join('');
+  }
+  function openSalesFile(id) {
+    const f = files.find((x) => x.id === Number(id));
+    if (!f) return;
+    const lines = f.lines || [];
+    $('#impBody').innerHTML = `
+      <div class="sh-head"><div><div class="sh-kicker">Ventas SEVEN · ${esc(f.point)}</div>
+        <h2 class="sf-title">${esc(f.from === f.to ? dayLabel(f.from) : dayLabel(f.from) + ' a ' + dayLabel(f.to))}</h2></div>
+        ${f.total == null || Math.abs((f.sum ?? 0) - f.total) < 1 ? '<span class="tag dir-entrada">Total cuadra</span>' : ''}</div>
+      <p class="hint">${esc(f.file || '')} · ${f.movements} ventas descontadas del inventario por ${fmtMoney(f.value)}</p>
+      <div class="table-wrap"><table class="sf-table"><thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">Valor</th></tr></thead>
+        <tbody>${lines.map((l) => `<tr><td><small>${esc(l.code)}</small><div>${esc(l.name)}</div></td><td class="num">${fmtNum(l.qty)}</td><td class="num">${fmtMoney(l.value)}</td></tr>`).join('')}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">${fmtNum(lines.reduce((s, l) => s + l.qty, 0))}</td><td class="num">${fmtMoney(f.sum ?? f.total)}</td></tr></tfoot></table></div>
+      <p class="error" id="sfError"></p>
+      <div class="actions">
+        <button type="button" class="secondary danger" id="sfDel">Quitar estas ventas</button>
+        ${f.has_file ? '<button type="button" class="secondary" id="sfDown">Descargar archivo</button>' : ''}
+        <button type="button" id="sfClose">Cerrar</button></div>`;
+    $('#sfClose').onclick = () => $('#impDialog').close();
+    if (f.has_file) $('#sfDown').onclick = () => localStore.downloadSalesFile(f.id).catch((e) => { $('#sfError').textContent = e.message; });
+    $('#sfDel').onclick = async () => {
+      if (!confirm('¿Quitar las ventas de este archivo? Vuelven a sumar al inventario y se borra el archivo guardado.')) return;
+      await localStore.deleteSalesImport(f.id);
+      $('#impDialog').close();
+      await loadProducts();
+      loadSalesFiles();
+    };
+    if (!$('#impDialog').open) $('#impDialog').showModal();
+  }
+  $('#salesFiles').addEventListener('click', (e) => { const r = e.target.closest('[data-sf]'); if (r) openSalesFile(r.dataset.sf); });
+  loadSalesFiles();
+  window.loadSalesFiles = loadSalesFiles;
 })();

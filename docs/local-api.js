@@ -398,7 +398,7 @@
       const data = JSON.parse(await file.text());
       if (data.app !== 'inventario' || !data.state || !Array.isArray(data.state.products)) throw new Error('Ese archivo no es un respaldo de esta app');
       await idbClear('photos');
-      for (const [k, v] of Object.entries(data.photos || {})) await idbPut('photos', Number(k), await dataUrlToBlob(v));
+      for (const [k, v] of Object.entries(data.photos || {})) await idbPut('photos', /^\d+$/.test(k) ? Number(k) : k, await dataUrlToBlob(v));
       db = { ...emptyState(), ...data.state };
       await save();
       photoUrls.clear();
@@ -408,6 +408,32 @@
       try { return localStorage.getItem('inventario-last-backup'); } catch { return null; }
     },
     parseNdr,
+    // Archivos de ventas guardados, ordenados por día
+    async salesFiles() {
+      await ready;
+      const keys = new Set((await idbKeys('photos')).map(String));
+      return (db.salesImports || []).map((im) => {
+        const movs = db.movements.filter((m) => m.import_id === im.id);
+        return { ...im, has_file: keys.has('ndr:' + im.id), movements: movs.length,
+          value: movs.reduce((s, m) => s + m.quantity * (m.unit_price || 0), 0) };
+      }).sort((a, b) => a.from.localeCompare(b.from) || a.id - b.id);
+    },
+    async downloadSalesFile(id) {
+      await ready;
+      const im = (db.salesImports || []).find((x) => x.id === Number(id));
+      const blob = im && await idbGet('photos', 'ndr:' + im.id);
+      if (!blob) throw new Error('Ese archivo ya no está guardado');
+      download(im.file || `ventas-${im.from}.ndr`, blob);
+    },
+    // Deshace una importación: quita sus ventas del inventario y el archivo
+    async deleteSalesImport(id) {
+      await ready;
+      id = Number(id);
+      db.movements = db.movements.filter((m) => m.import_id !== id);
+      db.salesImports = (db.salesImports || []).filter((x) => x.id !== id);
+      await save();
+      await idbDel('photos', 'ndr:' + id);
+    },
     // Vista previa de la importación: empareja cada línea con un producto y avisa de lo que se va a reemplazar
     async salesPreview(reports) {
       await ready;
@@ -435,6 +461,7 @@
       const old = db.salesImports.filter((im) => points.has(im.point) && im.from <= to && im.to >= from).map((im) => im.id);
       db.movements = db.movements.filter((m) => !(m.import_id && old.includes(m.import_id)));
       db.salesImports = db.salesImports.filter((im) => !old.includes(im.id));
+      for (const oid of old) await idbDel('photos', 'ndr:' + oid);
       let removed = 0;
       if (removeManual) {
         const before = db.movements.length;
@@ -442,6 +469,7 @@
         removed = before - db.movements.length;
       }
       let count = 0, ignored = 0, created = 0, value = 0;
+      const files = [];
       reports.forEach((r, ri) => {
         const id = db.nextI++;
         const [y, mo, d] = r.to.split('-').map(Number);
@@ -469,9 +497,11 @@
           if (!prod.sale_price && factor === 1 && l.qty > 0) prod.sale_price = Math.round(l.value / l.qty);
           count++; value += l.value;
         });
-        db.salesImports.push({ id, from: r.from, to: r.to, point: r.point, total: r.total, file: r.file, created_at: new Date().toISOString() });
+        db.salesImports.push({ id, from: r.from, to: r.to, point: r.point, total: r.total, sum: r.sum, file: r.file, lines: r.lines, created_at: new Date().toISOString() });
+        if (r.bytes) files.push(['ndr:' + id, new Blob([r.bytes], { type: 'application/octet-stream' })]);
       });
       await save();
+      for (const [k, blob] of files) await idbPut('photos', k, blob);
       return { count, ignored, created, value, replaced: old.length, removed };
     },
   };

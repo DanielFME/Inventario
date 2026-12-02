@@ -45,3 +45,5 @@ Al guardar una hoja o comanda puedes marcar **Pendiente de hacer en SEVEN**. Las
 ## Importar ventas de SEVEN
 
 En **Registrar → Importar ventas de SEVEN** se sube el archivo `.ndr` del reporte "Ventas por cantidad" (uno o varios días). La app lo lee en el celular, empareja cada línea por código o por nombre (las "1/2 PCN" cuentan como media porción), muestra una vista previa y descuenta las ventas en la fecha final del reporte. Las elecciones quedan recordadas por código. Si se vuelve a importar el mismo punto y fechas, reemplaza la importación anterior. Las ventas que ya estaban registradas a mano en esas fechas solo se borran si se marca la casilla. Por ahora solo en la versión local (docs/).
+
+Los archivos subidos quedan guardados en **Registrar → Ventas diarias de SEVEN**, ordenados por día y agrupados por mes. Cada uno se puede ver, descargar o quitar (sus ventas vuelven al inventario). Si se sube el mismo día otra vez, queda solo la versión más reciente. Los archivos entran en el respaldo.
