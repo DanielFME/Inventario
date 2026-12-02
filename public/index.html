@@ -162,14 +162,13 @@
     </section>
 
     <section id="tab-productos" class="hidden">
-      <div class="card">
-        <div class="toolbar">
-          <h2>Productos</h2>
-          <input id="productSearch" placeholder="Buscar…">
-          <button id="newProduct">+ Nuevo producto</button>
-        </div>
-        <div id="productTable"></div>
+      <div class="page-head">
+        <h1>Productos</h1>
+        <button id="newProduct">+ Nuevo producto</button>
       </div>
+      <input id="productSearch" type="search" placeholder="Buscar producto" class="search">
+      <p class="warn hidden" id="noPriceWarn"></p>
+      <div id="productTable"></div>
     </section>
 
     <section id="tab-reporte" class="hidden">

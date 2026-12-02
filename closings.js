@@ -40,7 +40,7 @@ function register(app, { wrap, bad, num, TZ }) {
     res.json({
       date,
       sales: sales.rows.map((r) => ({ ...r, total: r.quantity * (r.unit_price || 0) })),
-      counts: counts.rows.filter((r) => r.expected !== 0 || r.moved_today)
+      counts: counts.rows
         .sort((a, b) => (b.moved_today - a.moved_today) || a.name.localeCompare(b.name)),
       closing,
     });

@@ -1,6 +1,6 @@
 // Guarda la app en el celular para que abra sin internet.
 // Los datos no pasan por aquí: viven en IndexedDB.
-const CACHE = 'inventario-v4';
+const CACHE = 'inventario-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'local-api.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

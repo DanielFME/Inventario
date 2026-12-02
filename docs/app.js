@@ -160,19 +160,42 @@ async function loadRecent() {
 function renderProducts() {
   const q = $('#productSearch').value.trim().toLowerCase();
   const list = products.filter((p) => !q || [p.name, p.sku, p.category].some((v) => v && v.toLowerCase().includes(q)));
-  $('#productTable').innerHTML = list.length ? `<div class="table-wrap"><table><thead><tr>
-    <th>Código</th><th>Nombre</th><th>Categoría</th><th class="num">Stock</th><th class="num">Costo</th><th class="num">Venta</th><th></th>
-  </tr></thead><tbody>${list.map((p) => `<tr>
-    <td>${esc(p.sku)}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td>
-    <td class="num ${Number(p.min_stock) > 0 && p.stock <= Number(p.min_stock) ? 'low' : ''}">${fmtNum(p.stock)} ${esc(p.unit)}</td>
-    <td class="num">${fmtMoney(p.cost_price)}</td><td class="num">${fmtMoney(p.sale_price)}</td>
-    <td><button class="small secondary" data-edit="${p.id}">Editar</button></td>
-  </tr>`).join('')}</tbody></table></div>` : '<p class="empty">No hay productos. Crea el primero con “+ Nuevo producto”.</p>';
+  const noPrice = products.filter((p) => !Number(p.sale_price)).length;
+  $('#noPriceWarn').classList.toggle('hidden', !noPrice);
+  $('#noPriceWarn').textContent = `${noPrice} ${noPrice === 1 ? 'producto no tiene' : 'productos no tienen'} precio de venta. Toca cada uno para ponérselo.`;
+  if (!list.length) {
+    $('#productTable').innerHTML = `<div class="card"><p class="empty">${q ? 'No encontré productos con esa búsqueda.' : 'No hay productos. Crea el primero con “+ Nuevo producto”.'}</p></div>`;
+    return;
+  }
+  const groups = new Map();
+  for (const p of list) {
+    const c = p.category || 'Sin categoría';
+    if (!groups.has(c)) groups.set(c, []);
+    groups.get(c).push(p);
+  }
+  const ORDER = ['Gaseosas', 'Aguas', 'Cervezas', 'Bebidas', 'Lácteos', 'Quesos', 'Panadería', 'Frutas'];
+  const rank = (c) => (c === 'Sin categoría' ? 999 : ORDER.includes(c) ? ORDER.indexOf(c) : 100);
+  const sortKey = (p) => p.name.toLowerCase().replace('media porción', '~');
+  const sorted = [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
+  for (const [, ps] of sorted) ps.sort((x, y) => sortKey(x).localeCompare(sortKey(y)));
+  $('#productTable').innerHTML = sorted.map(([cat, ps]) => `<div class="card">
+    <h2>${esc(cat)} <span class="count">${ps.length}</span></h2>
+    <ul class="list prod-list">${ps.map((p) => {
+      const low = Number(p.min_stock) > 0 && p.stock <= Number(p.min_stock);
+      return `<li data-edit="${p.id}" tabindex="0" role="button">
+        <div class="grow"><span>${esc(p.name)}</span><small>${p.sku ? esc(p.sku) + ' · ' : ''}${Number(p.sale_price) ? fmtMoney(p.sale_price) : '<span class="pos">Sin precio</span>'}</small></div>
+        <strong class="${low ? 'low' : ''}">${fmtNum(p.stock)} ${esc(p.unit)}</strong>
+        <span class="chev">›</span></li>`;
+    }).join('')}</ul></div>`).join('');
 }
 $('#productSearch').addEventListener('input', renderProducts);
 $('#productTable').addEventListener('click', (e) => {
-  const id = e.target.dataset.edit;
-  if (id) openProduct(products.find((p) => String(p.id) === id));
+  const li = e.target.closest('[data-edit]');
+  if (li) openProduct(products.find((p) => String(p.id) === li.dataset.edit));
+});
+$('#productTable').addEventListener('keydown', (e) => {
+  const li = e.target.closest('[data-edit]');
+  if (li && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openProduct(products.find((p) => String(p.id) === li.dataset.edit)); }
 });
 $('#newProduct').addEventListener('click', () => openProduct(null));
 $('#cancelProduct').addEventListener('click', () => $('#productDialog').close());

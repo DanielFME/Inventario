@@ -7,6 +7,7 @@
 App web para llevar el inventario de un punto de venta y ver, al final de cada mes, todos los movimientos día a día.
 
 ## Qué hace
+- **Catálogo inicial**: la versión local agrega una sola vez los productos del punto (gaseosas, aguas, cervezas, bebidas, lácteos, quesos y frutas en porción y media porción, panadería) sin precios y sin tocar los que ya existan.
 - **Productos**: nombre, código, categoría, unidad, precio de costo y de venta, stock mínimo y stock inicial.
 - **Movimientos**: entradas (compras), salidas (ventas) y ajustes (pérdidas, daños, conteos). El stock se calcula solo.
 - **Traspasos**: registra cada hoja de traspaso (a mano o impresa), marcada como **Entrada** a tu punto o **Salida** de tu punto, con su foto, número, de/para, fecha y artículos (solicitada, entregada, devolución, consumo). Lo entregado entra al inventario, las devoluciones salen y, si se marca, el consumo sale como venta. Con `ANTHROPIC_API_KEY` la app puede leer la foto y prellenar los artículos.

@@ -38,10 +38,46 @@
   const idbKeys = (store) => tx(store, 'readonly', (s) => s.getAllKeys());
   const idbClear = (store) => tx(store, 'readwrite', (s) => s.clear());
 
+
+  // Catálogo de productos del punto. Se agrega una sola vez y solo lo que falte:
+  // nunca borra ni cambia productos que ya existan (se comparan por nombre, sin tildes ni espacios).
+  const CATALOG_VERSION = 1;
+  const CATALOG = [
+    ['Gaseosas', ['Coca-Cola', 'Coca-Cola Zero', 'Colombiana', 'Colombiana Zero', 'Sprite']],
+    ['Aguas', ['Agua con gas', 'Agua sin gas']],
+    ['Cervezas', ['Stella Artois', 'Corona', 'Cola y Pola']],
+    ['Bebidas', ['Hatsu', 'H2Oh Limonata', 'H2Oh Lima Limón', 'Bretaña', 'Ginger', 'Gatorade', 'Gatorade Zero', 'Pony Malta']],
+    ['Lácteos', ['Bonyurt', 'Avena', 'Yogurt griego']],
+    ['Quesos', ['Queso sabana', 'Queso mozzarella', 'Queso holandés', 'Queso campesino'].flatMap((q) => [q + ' · porción', q + ' · media porción'])],
+    ['Panadería', ['Pan de yuca', 'Pandebono', 'Almojábana', 'Torta de zanahoria', 'Buñuelo', 'Cinnamon roll', 'Pastel de pollo', 'Pastel de yuca',
+      'Arepa de huevo', 'Empanada de carne', 'Palito de queso', 'Sándwich combinado']],
+    ['Frutas', ['Papaya', 'Piña', 'Mango'].flatMap((f) => [f + ' · porción', f + ' · media porción'])],
+  ];
+  const normName = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ALIASES = { pandeyuca: 'pandeyuca', pandeyucas: 'pandeyuca', pandebonos: 'pandebono', almojabanas: 'almojabana' };
+  const key = (s) => { const k = normName(s); return ALIASES[k] || k; };
+  function applyCatalog() {
+    if ((db.catalogVersion || 0) >= CATALOG_VERSION) return false;
+    const have = new Set(db.products.map((p) => key(p.name)));
+    for (const [category, names] of CATALOG) {
+      for (const name of names) {
+        if (have.has(key(name))) continue;
+        db.products.push({ id: db.nextP++, sku: null, name, category, unit: 'und', cost_price: 0, sale_price: 0, min_stock: 0, active: true, created_at: new Date().toISOString() });
+        have.add(key(name));
+      }
+    }
+    // Si ya existían sin categoría (creados desde una hoja), les pone la del catálogo
+    const catOf = new Map(CATALOG.flatMap(([c, names]) => names.map((n) => [key(n), c])));
+    for (const p of db.products) if (!p.category && catOf.has(key(p.name))) p.category = catOf.get(key(p.name));
+    db.catalogVersion = CATALOG_VERSION;
+    return true;
+  }
+
   let db = emptyState();
   const ready = (async () => {
     idb = await openDb();
     db = (await idbGet('state', 'db')) || emptyState();
+    if (applyCatalog()) await idbPut('state', 'db', db);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   })();
   const save = () => idbPut('state', 'db', db);
@@ -266,7 +302,6 @@
       const moved = new Set(todays.map((m) => m.product_id));
       const counts = db.products.filter((p) => p.active)
         .map((p) => ({ product_id: p.id, name: p.name, sku: p.sku, unit: p.unit, sale_price: p.sale_price, expected: stockAt(p.id), moved_today: moved.has(p.id) }))
-        .filter((r) => r.expected !== 0 || r.moved_today)
         .sort((a, b) => (b.moved_today - a.moved_today) || a.name.localeCompare(b.name));
       return { date, sales: [...sales.values()].sort((a, b) => a.name.localeCompare(b.name)), counts, closing };
     }
