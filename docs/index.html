@@ -23,7 +23,7 @@
 
 <div id="app" class="hidden">
   <header>
-    <strong>Inventario</strong>
+    <strong id="brand">Inventario</strong>
     <nav>
       <button data-tab="inicio" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Inicio</span></button>
       <button data-tab="movimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Registrar</span></button>
@@ -214,6 +214,44 @@
       <div id="productTable"></div>
     </section>
 
+    <section id="tab-privado" class="hidden">
+      <div class="page-head priv-head"><h1>Privado</h1><div class="priv-actions"><button type="button" class="small secondary" id="pvSettings">Cambiar clave</button><button type="button" class="small" id="pvLock">Cerrar</button></div></div>
+      <div class="segmented" id="pvTabs"><button type="button" data-pv="debts" class="active">Me deben</button><button type="button" data-pv="own">Consumo propio</button></div>
+      <div id="pvDebts">
+        <form class="card" id="debtForm">
+          <h2>Anotar lo que se llevó</h2>
+          <label>Persona<input name="person" list="pvPeople" placeholder="Ej. Don Carlos" required autocomplete="off"></label>
+          <datalist id="pvPeople"></datalist>
+          <label>Producto<input name="product" list="productList" placeholder="Busca el producto" required autocomplete="off"></label>
+          <div class="row">
+            <label>Cantidad<input type="number" name="quantity" step="any" min="0" inputmode="decimal" value="1" required></label>
+            <label>Precio<input type="number" name="price" step="any" min="0" inputmode="decimal" placeholder="Precio de venta"></label>
+          </div>
+          <div class="row">
+            <label>Fecha<input type="date" name="date"></label>
+            <label>Nota<input name="note" placeholder="Opcional"></label>
+          </div>
+          <button type="submit">Anotar</button>
+          <p class="error" id="debtError"></p>
+        </form>
+        <div class="card"><div class="toolbar"><h2>Me deben</h2><span class="hint" id="debtTotal"></span></div><div id="debtList"></div></div>
+        <details class="card pv-paid"><summary>Ya pagaron</summary><div id="paidList"></div></details>
+      </div>
+      <div id="pvOwn" class="hidden">
+        <form class="card" id="ownForm">
+          <h2>Anotar lo que me comí</h2>
+          <label>Producto<input name="product" list="productList" placeholder="Busca el producto" required autocomplete="off"></label>
+          <div class="row">
+            <label>Cantidad<input type="number" name="quantity" step="any" min="0" inputmode="decimal" value="1" required></label>
+            <label>Fecha<input type="date" name="date"></label>
+          </div>
+          <button type="submit">Anotar</button>
+          <p class="error" id="ownError"></p>
+        </form>
+        <div class="card"><div class="toolbar"><h2>Este mes</h2><input type="month" id="ownMonth"></div><p class="hint" id="ownTotal"></p><div id="ownList"></div></div>
+      </div>
+    </section>
+
     <section id="tab-reporte" class="hidden">
       <div class="card">
         <div class="toolbar">
@@ -244,6 +282,15 @@
 </div>
 
 <dialog id="trSheet" class="sheet-dialog"><div id="trSheetBody"></div></dialog>
+<dialog id="pvDialog" class="pv-dialog"><form id="pvForm" method="dialog">
+  <div class="pv-lock">🔒</div><h2 id="pvTitle">Privado</h2><p class="hint" id="pvHint"></p>
+  <label id="pvOldWrap" class="hidden">Contraseña actual<input type="password" name="old" autocomplete="current-password"></label>
+  <label>Usuario<input name="user" autocomplete="username" autocapitalize="none" required></label>
+  <label><span id="pvPassLabel">Contraseña</span><input type="password" name="pass" autocomplete="current-password" required></label>
+  <label id="pvPass2Wrap" class="hidden">Repite la contraseña<input type="password" name="pass2" autocomplete="new-password"></label>
+  <p class="error" id="pvError"></p>
+  <div class="actions"><button type="button" class="secondary" id="pvCancel">Cancelar</button><button type="submit" id="pvOk">Entrar</button></div>
+</form></dialog>
 <dialog id="impDialog" class="imp-dialog"><div id="impBody"></div></dialog>
 <dialog id="photoDialog" class="photo-dialog"><form method="dialog"><img id="photoBig" alt="Foto de la hoja"><div class="actions"><button>Cerrar</button></div></form></dialog>
 
@@ -269,5 +316,6 @@
 <script src="local-api.js"></script>
 <script src="app.js"></script>
 <script src="import-sales.js"></script>
+<script src="private.js"></script>
 </body>
 </html>

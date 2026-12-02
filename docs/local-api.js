@@ -318,7 +318,7 @@
       const sales = new Map();
       for (const m of todays) {
         // Ventas: salidas registradas a mano y el "Consumo" de las hojas de traspaso
-        if (m.type !== 'salida' || m.closing_id) continue;
+        if (m.type !== 'salida' || m.closing_id || m.private === 'propio') continue;
         if (m.transfer_id && !/^Consumo/.test(m.note || '')) continue;
         const p = pById(m.product_id); if (!p) continue;
         const price = m.unit_price || p.sale_price || 0; // si se vendió sin precio, usa el precio actual del producto
@@ -424,6 +424,76 @@
       try { return localStorage.getItem('inventario-last-backup'); } catch { return null; }
     },
     parseNdr,
+    priv: {
+      async status() { await ready; return { configured: !!(db.priv && db.priv.auth) }; },
+      async setup(user, pass) {
+        await ready;
+        if (db.priv && db.priv.auth) err('Ya hay un usuario creado');
+        if (!txt(user) || String(pass || '').length < 4) err('Escribe un usuario y una contraseña de al menos 4 caracteres');
+        const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+        db.priv = { ...(db.priv || {}), auth: { user: txt(user).toLowerCase(), salt, hash: await pbkdf2(pass, salt) }, debts: (db.priv && db.priv.debts) || [] };
+        await save();
+      },
+      async login(user, pass) {
+        await ready;
+        const a = db.priv && db.priv.auth;
+        if (!a) return false;
+        return a.user === String(user || '').trim().toLowerCase() && a.hash === await pbkdf2(pass, a.salt);
+      },
+      async changePassword(oldPass, newUser, newPass) {
+        await ready;
+        const a = db.priv.auth;
+        if (a.hash !== await pbkdf2(oldPass, a.salt)) err('La contraseña actual no es correcta');
+        if (String(newPass || '').length < 4) err('La contraseña nueva debe tener al menos 4 caracteres');
+        a.user = (txt(newUser) || a.user).toLowerCase(); a.hash = await pbkdf2(newPass, a.salt);
+        await save();
+      },
+      async data(month) {
+        await ready;
+        const debts = ((db.priv && db.priv.debts) || []).map((d) => ({ ...d, name: (pById(d.product_id) || {}).name || '—' }))
+          .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+        const own = db.movements.filter((m) => m.private === 'propio' && dayStr(new Date(m.occurred_at)).slice(0, 7) === month)
+          .map((m) => { const p = pById(m.product_id) || {}; return { id: m.id, date: dayStr(new Date(m.occurred_at)), name: p.name || '—', quantity: m.quantity, unit: p.unit, ref: m.quantity * (p.sale_price || 0) }; })
+          .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+        return { debts, own, people: [...new Set(debts.map((d) => d.person))].sort((a, b) => a.localeCompare(b, 'es')) };
+      },
+      async addDebt(b) {
+        await ready;
+        const p = pById(b.product_id); if (!p) err('Elige un producto de la lista');
+        const qty = n(b.quantity); if (!(qty > 0)) err('La cantidad debe ser mayor que cero');
+        if (!txt(b.person)) err('¿Quién te debe?');
+        const price = b.price === '' || b.price == null ? (p.sale_price || 0) : n(b.price);
+        const mv = { id: db.nextM++, product_id: p.id, type: 'salida', quantity: qty, unit_price: price, note: 'Fiado', occurred_at: when(b.date), private: 'fiado' };
+        db.movements.push(mv);
+        db.priv.nextD = (db.priv.nextD || 1);
+        db.priv.debts.push({ id: db.priv.nextD++, person: txt(b.person), product_id: p.id, quantity: qty, price, date: b.date || dayStr(new Date()), note: txt(b.note), movement_id: mv.id, paid_at: null });
+        await save();
+      },
+      async payDebts(ids, paid) {
+        await ready;
+        for (const d of db.priv.debts) if (ids.includes(d.id)) d.paid_at = paid ? new Date().toISOString() : null;
+        await save();
+      },
+      async delDebt(id) {
+        await ready;
+        const d = db.priv.debts.find((x) => x.id === id); if (!d) return;
+        db.movements = db.movements.filter((m) => m.id !== d.movement_id);
+        db.priv.debts = db.priv.debts.filter((x) => x.id !== id);
+        await save();
+      },
+      async addOwn(b) {
+        await ready;
+        const p = pById(b.product_id); if (!p) err('Elige un producto de la lista');
+        const qty = n(b.quantity); if (!(qty > 0)) err('La cantidad debe ser mayor que cero');
+        db.movements.push({ id: db.nextM++, product_id: p.id, type: 'salida', quantity: qty, unit_price: 0, note: 'Consumo propio', occurred_at: when(b.date), private: 'propio' });
+        await save();
+      },
+      async delOwn(id) {
+        await ready;
+        db.movements = db.movements.filter((m) => !(m.id === id && m.private === 'propio'));
+        await save();
+      },
+    },
     // Archivos de ventas guardados, ordenados por día
     async salesFiles() {
       await ready;
@@ -579,5 +649,14 @@
     if (bySku) return { product_id: bySku.id, factor: half ? 0.5 : 1, how: 'código' };
     return null;
   }
-  const isManualSale = (m) => m.type === 'salida' && !m.transfer_id && !m.import_id && !m.closing_id;
+  const when = (date) => {
+    if (!date || date === dayStr(new Date())) return new Date().toISOString();
+    const [y, mo, d] = date.split('-').map(Number); return new Date(y, mo - 1, d, 12, 0).toISOString();
+  };
+  async function pbkdf2(pass, salt) {
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(String(pass)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 150000, hash: 'SHA-256' }, k, 256);
+    return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  const isManualSale = (m) => m.type === 'salida' && !m.transfer_id && !m.import_id && !m.closing_id && !m.private;
 })();

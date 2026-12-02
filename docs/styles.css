@@ -331,6 +331,25 @@ button.danger { color: var(--out); }
 .imp-warn { background: var(--field); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
 .imp-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
 .sf-month + .sf-month { margin-top: 14px; }
+#brand { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
+.pv-dialog { width: min(380px, 92vw); }
+.pv-lock { font-size: 28px; text-align: center; }
+.pv-dialog h2 { text-align: center; margin-bottom: 4px; }
+.pv-dialog .hint { text-align: center; }
+.pv-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.priv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.priv-actions { display: flex; gap: 6px; }
+#pvTabs { margin-bottom: 14px; }
+.debt-person { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 10px; }
+.debt-person .dp-head { display: flex; align-items: center; gap: 10px; }
+.debt-person .dp-head strong { font-size: 16px; flex: 1; }
+.debt-person .dp-total { font-weight: 700; font-variant-numeric: tabular-nums; }
+.debt-item { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.debt-item:first-of-type { border-top: none; }
+.debt-item .grow { flex: 1; display: flex; flex-direction: column; }
+.debt-item small { color: var(--muted); font-size: 12px; }
+.debt-item .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-paid summary { cursor: pointer; font-weight: 600; }
 .sf-mhead { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); }
 .sf-mhead span:first-child { display: inline-block; font-weight: 600; color: var(--ink); }
 .sf-mhead span:first-child::first-letter { text-transform: uppercase; }

@@ -52,8 +52,57 @@ html = patch(html, [
         <div id="salesFiles"></div>
       </div>
 '''),
+    ('    <section id="tab-reporte" class="hidden">', '''    <section id="tab-privado" class="hidden">
+      <div class="page-head priv-head"><h1>Privado</h1><div class="priv-actions"><button type="button" class="small secondary" id="pvSettings">Cambiar clave</button><button type="button" class="small" id="pvLock">Cerrar</button></div></div>
+      <div class="segmented" id="pvTabs"><button type="button" data-pv="debts" class="active">Me deben</button><button type="button" data-pv="own">Consumo propio</button></div>
+      <div id="pvDebts">
+        <form class="card" id="debtForm">
+          <h2>Anotar lo que se llevó</h2>
+          <label>Persona<input name="person" list="pvPeople" placeholder="Ej. Don Carlos" required autocomplete="off"></label>
+          <datalist id="pvPeople"></datalist>
+          <label>Producto<input name="product" list="productList" placeholder="Busca el producto" required autocomplete="off"></label>
+          <div class="row">
+            <label>Cantidad<input type="number" name="quantity" step="any" min="0" inputmode="decimal" value="1" required></label>
+            <label>Precio<input type="number" name="price" step="any" min="0" inputmode="decimal" placeholder="Precio de venta"></label>
+          </div>
+          <div class="row">
+            <label>Fecha<input type="date" name="date"></label>
+            <label>Nota<input name="note" placeholder="Opcional"></label>
+          </div>
+          <button type="submit">Anotar</button>
+          <p class="error" id="debtError"></p>
+        </form>
+        <div class="card"><div class="toolbar"><h2>Me deben</h2><span class="hint" id="debtTotal"></span></div><div id="debtList"></div></div>
+        <details class="card pv-paid"><summary>Ya pagaron</summary><div id="paidList"></div></details>
+      </div>
+      <div id="pvOwn" class="hidden">
+        <form class="card" id="ownForm">
+          <h2>Anotar lo que me comí</h2>
+          <label>Producto<input name="product" list="productList" placeholder="Busca el producto" required autocomplete="off"></label>
+          <div class="row">
+            <label>Cantidad<input type="number" name="quantity" step="any" min="0" inputmode="decimal" value="1" required></label>
+            <label>Fecha<input type="date" name="date"></label>
+          </div>
+          <button type="submit">Anotar</button>
+          <p class="error" id="ownError"></p>
+        </form>
+        <div class="card"><div class="toolbar"><h2>Este mes</h2><input type="month" id="ownMonth"></div><p class="hint" id="ownTotal"></p><div id="ownList"></div></div>
+      </div>
+    </section>
+
+    <section id="tab-reporte" class="hidden">'''),
+    ('<dialog id="photoDialog"', '''<dialog id="pvDialog" class="pv-dialog"><form id="pvForm" method="dialog">
+  <div class="pv-lock">🔒</div><h2 id="pvTitle">Privado</h2><p class="hint" id="pvHint"></p>
+  <label id="pvOldWrap" class="hidden">Contraseña actual<input type="password" name="old" autocomplete="current-password"></label>
+  <label>Usuario<input name="user" autocomplete="username" autocapitalize="none" required></label>
+  <label><span id="pvPassLabel">Contraseña</span><input type="password" name="pass" autocomplete="current-password" required></label>
+  <label id="pvPass2Wrap" class="hidden">Repite la contraseña<input type="password" name="pass2" autocomplete="new-password"></label>
+  <p class="error" id="pvError"></p>
+  <div class="actions"><button type="button" class="secondary" id="pvCancel">Cancelar</button><button type="submit" id="pvOk">Entrar</button></div>
+</form></dialog>
+<dialog id="photoDialog"'''),
     ('<dialog id="photoDialog"', '<dialog id="impDialog" class="imp-dialog"><div id="impBody"></div></dialog>\n<dialog id="photoDialog"'),
-    ('<script src="app.js"></script>', '<script src="local-api.js"></script>\n<script src="app.js"></script>\n<script src="import-sales.js"></script>'),
+    ('<script src="app.js"></script>', '<script src="local-api.js"></script>\n<script src="app.js"></script>\n<script src="import-sales.js"></script>\n<script src="private.js"></script>'),
 ], 'html')
 open(DST + 'index.html', 'w').write(html)
 
@@ -75,6 +124,25 @@ css = open(SRC + 'styles.css').read() + '''
 .imp-warn { background: var(--field); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
 .imp-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
 .sf-month + .sf-month { margin-top: 14px; }
+#brand { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
+.pv-dialog { width: min(380px, 92vw); }
+.pv-lock { font-size: 28px; text-align: center; }
+.pv-dialog h2 { text-align: center; margin-bottom: 4px; }
+.pv-dialog .hint { text-align: center; }
+.pv-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.priv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.priv-actions { display: flex; gap: 6px; }
+#pvTabs { margin-bottom: 14px; }
+.debt-person { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-top: 10px; }
+.debt-person .dp-head { display: flex; align-items: center; gap: 10px; }
+.debt-person .dp-head strong { font-size: 16px; flex: 1; }
+.debt-person .dp-total { font-weight: 700; font-variant-numeric: tabular-nums; }
+.debt-item { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.debt-item:first-of-type { border-top: none; }
+.debt-item .grow { flex: 1; display: flex; flex-direction: column; }
+.debt-item small { color: var(--muted); font-size: 12px; }
+.debt-item .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-paid summary { cursor: pointer; font-weight: 600; }
 .sf-mhead { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); }
 .sf-mhead span:first-child { display: inline-block; font-weight: 600; color: var(--ink); }
 .sf-mhead span:first-child::first-letter { text-transform: uppercase; }
