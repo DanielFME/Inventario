@@ -52,6 +52,7 @@ html = patch(html, [
           <label class="button secondary file-btn">Restaurar respaldo<input type="file" id="restoreInput" accept="application/json,.json"></label>
         </div>
         <p class="hint" id="backupInfo"></p>
+        <button type="button" class="link danger" id="resetBtn" style="margin-top:6px;padding-left:0">Borrar movimientos y empezar de cero…</button>
       </div>'''),
     ('Descargar Excel (CSV)</a>', 'Descargar para Excel</a>'),
     ('    <section id="tab-movimiento" class="hidden">\n', '''    <section id="tab-movimiento" class="hidden">
@@ -108,7 +109,19 @@ html = patch(html, [
     </section>
 
     <section id="tab-reporte" class="hidden">'''),
-    ('<dialog id="photoDialog"', '''<dialog id="syncChoice" class="pv-dialog"><div>
+    ('<dialog id="photoDialog"', '''<dialog id="resetDialog" class="pv-dialog"><form id="resetForm" method="dialog">
+  <h2>Empezar de cero</h2>
+  <p class="hint">Se borran todos los traspasos, entradas, salidas, ventas, cierres, archivos de SEVEN, fotos y lo anotado en la sección privada. Quedan los productos con sus precios y tu clave privada. Antes se descarga un respaldo.</p>
+  <div class="choice-list">
+    <label class="check"><input type="radio" name="stock" value="count" checked> Dejar el conteo de la toma física del 01/12</label>
+    <label class="check"><input type="radio" name="stock" value="zero"> Dejar el stock de todos los productos en 0</label>
+    <label class="check"><input type="radio" name="stock" value="keep"> Dejar las cantidades que hay ahora</label>
+  </div>
+  <label style="margin-top:12px">Para confirmar escribe BORRAR<input name="confirm" autocomplete="off" autocapitalize="characters"></label>
+  <p class="error" id="resetError"></p>
+  <div class="actions"><button type="button" class="secondary" id="resetCancel">Cancelar</button><button type="submit" class="danger-fill">Borrar</button></div>
+</form></dialog>
+<dialog id="syncChoice" class="pv-dialog"><div>
   <h2>Este equipo ya tiene datos</h2>
   <p class="hint">En la nube también hay datos. ¿Con cuáles te quedas? Antes de cambiar nada se descarga un respaldo de este equipo.</p>
   <div class="choice-list">
@@ -159,6 +172,9 @@ css = open(SRC + 'styles.css').read() + '''
 .choice-list { display: grid; gap: 8px; margin-top: 12px; }
 .choice-list button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 12px 14px; height: auto; }
 .choice-list small { font-weight: 400; opacity: .8; font-size: 12.5px; }
+.danger-fill { background: var(--out) !important; color: #fff !important; }
+#resetDialog .check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
+#resetDialog .check input { width: auto; }
 #brand { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
 .pv-dialog { width: min(380px, 92vw); }
 .pv-lock { font-size: 28px; text-align: center; }

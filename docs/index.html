@@ -82,6 +82,7 @@
           <label class="button secondary file-btn">Restaurar respaldo<input type="file" id="restoreInput" accept="application/json,.json"></label>
         </div>
         <p class="hint" id="backupInfo"></p>
+        <button type="button" class="link danger" id="resetBtn" style="margin-top:6px;padding-left:0">Borrar movimientos y empezar de cero…</button>
       </div>
     </section>
 
@@ -298,6 +299,18 @@
 </div>
 
 <dialog id="trSheet" class="sheet-dialog"><div id="trSheetBody"></div></dialog>
+<dialog id="resetDialog" class="pv-dialog"><form id="resetForm" method="dialog">
+  <h2>Empezar de cero</h2>
+  <p class="hint">Se borran todos los traspasos, entradas, salidas, ventas, cierres, archivos de SEVEN, fotos y lo anotado en la sección privada. Quedan los productos con sus precios y tu clave privada. Antes se descarga un respaldo.</p>
+  <div class="choice-list">
+    <label class="check"><input type="radio" name="stock" value="count" checked> Dejar el conteo de la toma física del 01/12</label>
+    <label class="check"><input type="radio" name="stock" value="zero"> Dejar el stock de todos los productos en 0</label>
+    <label class="check"><input type="radio" name="stock" value="keep"> Dejar las cantidades que hay ahora</label>
+  </div>
+  <label style="margin-top:12px">Para confirmar escribe BORRAR<input name="confirm" autocomplete="off" autocapitalize="characters"></label>
+  <p class="error" id="resetError"></p>
+  <div class="actions"><button type="button" class="secondary" id="resetCancel">Cancelar</button><button type="submit" class="danger-fill">Borrar</button></div>
+</form></dialog>
 <dialog id="syncChoice" class="pv-dialog"><div>
   <h2>Este equipo ya tiene datos</h2>
   <p class="hint">En la nube también hay datos. ¿Con cuáles te quedas? Antes de cambiar nada se descarga un respaldo de este equipo.</p>

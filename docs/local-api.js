@@ -426,6 +426,25 @@
       try { return localStorage.getItem('inventario-last-backup'); } catch { return null; }
     },
     parseNdr,
+    // mode: 'zero' (todo en 0), 'count' (solo la toma física del 01/12) o 'keep' (las cantidades de ahora)
+    async resetData(mode) {
+      await ready;
+      const keepStock = mode === 'keep';
+      const stock = new Map(db.products.map((p) => [p.id, stockOf(p.id)]));
+      const counted = mode === 'count' ? db.movements.filter((m) => /^Inventario inicial \(toma física/.test(m.note || '')) : [];
+      db.movements = counted; db.transfers = []; db.closings = []; db.salesImports = [];
+      if (db.priv) db.priv.debts = [];
+      const now = new Date().toISOString();
+      if (keepStock) for (const p of db.products) {
+        const q = Math.round((stock.get(p.id) || 0) * 1000) / 1000;
+        if (q > 0) db.movements.push({ id: uid(), product_id: p.id, type: 'entrada', quantity: q, unit_price: null, note: 'Inventario inicial', occurred_at: now });
+      }
+      await idbClear('photos');
+      for (const u of photoUrls.values()) URL.revokeObjectURL(u);
+      photoUrls.clear();
+      await save();
+      return { products: db.products.length, movements: db.movements.length };
+    },
     sync: {
       config: () => syncCfg(),
       status: () => syncState,
@@ -790,14 +809,21 @@
       const localKeys = await idbKeys('photos');
       const localSet = new Set(localKeys.map(photoPath));
       let up = 0, down = 0;
+      const used = new Set([...merged.transfers.filter((t) => t.has_photo).map((t) => photoPath(t.id)), ...(merged.salesImports || []).map((im) => photoPath('ndr:' + im.id))]);
+      for (const path of remoteFiles) {
+        if (used.has(path)) continue;
+        await gh('DELETE', `/repos/${cfg.repo}/contents/${path}`, { message: 'Quitar archivo', sha: shaOf.get(path), branch: cfg.branch });
+        remoteFiles.delete(path);
+      }
       for (const k of localKeys) {
+        if (!used.has(photoPath(k))) continue;
         if (remoteFiles.has(photoPath(k))) continue;
         const blob = await idbGet('photos', k);
         await putFile(photoPath(k), new Uint8Array(await blob.arrayBuffer()), null, 'Foto');
         up++;
       }
       for (const path of remoteFiles) {
-        if (localSet.has(path)) continue;
+        if (localSet.has(path) || !used.has(path)) continue;
         const blob = await gh('GET', `/repos/${cfg.repo}/git/blobs/${shaOf.get(path)}`, null, null, 'application/vnd.github.raw+json');
         const k = photoKeyOf(path);
         await idbPut('photos', k, new Blob([blob], { type: String(k).startsWith('ndr:') ? 'application/octet-stream' : 'image/jpeg' }));

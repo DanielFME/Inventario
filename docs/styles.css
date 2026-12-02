@@ -339,6 +339,9 @@ button.danger { color: var(--out); }
 .choice-list { display: grid; gap: 8px; margin-top: 12px; }
 .choice-list button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 12px 14px; height: auto; }
 .choice-list small { font-weight: 400; opacity: .8; font-size: 12.5px; }
+.danger-fill { background: var(--out) !important; color: #fff !important; }
+#resetDialog .check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
+#resetDialog .check input { width: auto; }
 #brand { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
 .pv-dialog { width: min(380px, 92vw); }
 .pv-lock { font-size: 28px; text-align: center; }

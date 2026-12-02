@@ -74,5 +74,21 @@
     await S.disconnect(); render();
   });
   $('#syncChip').addEventListener('click', () => { openTab('inicio'); $('#syncCard').scrollIntoView({ block: 'center' }); });
+  // Borrar movimientos y empezar de cero
+  $('#resetBtn').addEventListener('click', () => { $('#resetForm').reset(); $('#resetError').textContent = ''; $('#resetDialog').showModal(); });
+  $('#resetCancel').addEventListener('click', () => $('#resetDialog').close());
+  $('#resetForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.confirm.value.trim().toUpperCase() !== 'BORRAR') { $('#resetError').textContent = 'Escribe BORRAR para confirmar'; return; }
+    try {
+      await localStore.backup();
+      const r = await localStore.resetData(f.stock.value);
+      $('#resetDialog').close();
+      await loadProducts();
+      openTab('inicio');
+      alert(`Listo: quedaron ${r.products} productos${r.movements ? ` con ${r.movements} cantidades de inventario inicial` : ' con el stock en 0'}.`);
+    } catch (err) { $('#resetError').textContent = err.message; }
+  });
   render();
 })();
