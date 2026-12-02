@@ -1,6 +1,6 @@
 // Guarda la app en el celular para que abra sin internet.
 // Los datos no pasan por aquí: viven en IndexedDB.
-const CACHE = 'inventario-v3';
+const CACHE = 'inventario-v4';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'local-api.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -13,7 +13,8 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    fetch(e.request)
+    // no-cache: siempre pregunta a GitHub si hay una versión nueva (evita ver la versión vieja)
+    fetch(e.request, { cache: 'no-cache' })
       .then((r) => { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return r; })
       .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
   );

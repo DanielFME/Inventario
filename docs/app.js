@@ -517,7 +517,13 @@ $('#csvLink').addEventListener('click', (e) => {
   localStore.downloadCsv($('#reportMonth').value || today().slice(0, 7));
 });
 showBackupInfo();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  // Cuando hay una versión nueva de la app, se activa y la página se recarga sola una vez
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+}
 
 // ---------- Inicio de la app ----------
 async function start() {
