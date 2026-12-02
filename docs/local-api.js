@@ -407,5 +407,131 @@
     lastBackup() {
       try { return localStorage.getItem('inventario-last-backup'); } catch { return null; }
     },
+    parseNdr,
+    // Vista previa de la importación: empareja cada línea con un producto y avisa de lo que se va a reemplazar
+    async salesPreview(reports) {
+      await ready;
+      const from = reports.map((r) => r.from).sort()[0], to = reports.map((r) => r.to).sort().slice(-1)[0];
+      const lines = reports.flatMap((r, ri) => r.lines.map((l, li) => ({ ...l, report: ri, idx: li, match: matchLine(l) })));
+      const points = new Set(reports.map((r) => r.point));
+      const replaced = (db.salesImports || []).filter((im) => points.has(im.point) && im.from <= to && im.to >= from);
+      const manual = db.movements.filter((m) => isManualSale(m) && dayStr(new Date(m.occurred_at)) >= from && dayStr(new Date(m.occurred_at)) <= to);
+      return {
+        from, to, lines,
+        products: db.products.filter((x) => x.active).map((x) => ({ id: x.id, name: x.name, sku: x.sku })).sort((a, b) => a.name.localeCompare(b.name, 'es')),
+        replaced: replaced.map((im) => ({ from: im.from, to: im.to, point: im.point, total: im.total })),
+        manual: { count: manual.length, value: manual.reduce((s, m) => s + m.quantity * (m.unit_price || 0), 0),
+          notes: [...new Set(manual.map((m) => m.note || 'Venta'))].slice(0, 4) },
+      };
+    },
+    // choices: { 'reporte:línea': { product_id, factor } | { create: true } | { ignore: true } }
+    async salesImport(reports, choices, removeManual) {
+      await ready;
+      const from = reports.map((r) => r.from).sort()[0], to = reports.map((r) => r.to).sort().slice(-1)[0];
+      const points = new Set(reports.map((r) => r.point));
+      db.salesImports = db.salesImports || [];
+      db.salesMap = db.salesMap || {};
+      db.nextI = db.nextI || 1;
+      const old = db.salesImports.filter((im) => points.has(im.point) && im.from <= to && im.to >= from).map((im) => im.id);
+      db.movements = db.movements.filter((m) => !(m.import_id && old.includes(m.import_id)));
+      db.salesImports = db.salesImports.filter((im) => !old.includes(im.id));
+      let removed = 0;
+      if (removeManual) {
+        const before = db.movements.length;
+        db.movements = db.movements.filter((m) => !(isManualSale(m) && dayStr(new Date(m.occurred_at)) >= from && dayStr(new Date(m.occurred_at)) <= to));
+        removed = before - db.movements.length;
+      }
+      let count = 0, ignored = 0, created = 0, value = 0;
+      reports.forEach((r, ri) => {
+        const id = db.nextI++;
+        const [y, mo, d] = r.to.split('-').map(Number);
+        const ts = r.to === dayStr(new Date()) ? new Date() : new Date(y, mo - 1, d, 21, 0);
+        const label = r.from === r.to ? r.from.split('-').reverse().slice(0, 2).join('/') : `${r.from.split('-').reverse().slice(0, 2).join('/')}–${r.to.split('-').reverse().slice(0, 2).join('/')}`;
+        r.lines.forEach((l, li) => {
+          const c = choices[`${ri}:${li}`] || { ignore: true };
+          if (c.ignore) { db.salesMap[l.code] = { ignore: true }; ignored++; return; }
+          let prod, factor = Number(c.factor) || 1;
+          if (c.create) {
+            prod = db.products.find((x) => x.sku === l.code);
+            if (!prod) {
+              prod = { id: db.nextP++, sku: l.code, name: titleCase(cleanName(l.name)), category: null, unit: 'und', cost_price: 0,
+                sale_price: l.qty ? Math.round(l.value / l.qty) : 0, min_stock: 0, active: true, created_at: new Date().toISOString() };
+              db.products.push(prod); created++;
+            }
+            factor = 1;
+          } else prod = pById(c.product_id);
+          if (!prod) { ignored++; return; }
+          db.salesMap[l.code] = { product_id: prod.id, factor };
+          const qty = l.qty * factor;
+          if (!qty) return;
+          db.movements.push({ id: db.nextM++, product_id: prod.id, type: qty > 0 ? 'salida' : 'entrada', quantity: Math.abs(qty),
+            unit_price: l.value / qty, note: `Venta SEVEN ${label}${factor === 0.5 ? ' · media porción' : ''}`, occurred_at: ts.toISOString(), import_id: id });
+          if (!prod.sale_price && factor === 1 && l.qty > 0) prod.sale_price = Math.round(l.value / l.qty);
+          count++; value += l.value;
+        });
+        db.salesImports.push({ id, from: r.from, to: r.to, point: r.point, total: r.total, file: r.file, created_at: new Date().toISOString() });
+      });
+      await save();
+      return { count, ignored, created, value, replaced: old.length, removed };
+    },
   };
+
+  // ---------- Archivos .ndr de SEVEN (ReportPrinter, reporte "Ventas por cantidad") ----------
+  function parseNdr(buf, fileName) {
+    const d = new Uint8Array(buf), dv = new DataView(buf);
+    const latin = (a) => Array.from(a, (b) => String.fromCharCode(b)).join('');
+    if (!latin(d.slice(0, 40)).includes('ReportPrinter')) throw new Error(`${fileName}: no es un reporte de SEVEN (.ndr)`);
+    const txts = [];
+    for (let p = 0; p < d.length - 10;) {
+      const c = d[p], L = d[p + 5];
+      if ([0x17, 0x18, 0x19, 0x1a, 0x20, 0x21, 0x22].includes(c) && L > 0 && p + 10 + L <= d.length) {
+        const t = d.slice(p + 6, p + 6 + L);
+        if (t.every((b) => (b >= 32 && b < 127) || b >= 160)) {
+          const y = dv.getFloat32(p + 1, true), x = dv.getFloat32(p + 6 + L, true);
+          if (y > 0 && y < 30 && x > -1 && x < 30) { txts.push({ y, x, t: latin(t).replace(/ /g, ' ').trim() }); p += 10 + L; continue; }
+        }
+      }
+      p++;
+    }
+    const num = (s) => Number(String(s).replace(/\./g, '').replace(',', '.'));
+    const date = (s) => { const m = /(\d{2})\/(\d{2})\/(\d{4})/.exec(s); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+    const all = txts.map((o) => o.t).join('\n');
+    const fi = /Fecha inic:\s*(\d{2}\/\d{2}\/\d{4})/.exec(all), ff = /Fecha final:\s*(\d{2}\/\d{2}\/\d{4})/.exec(all);
+    const pv = /P\.VENTA:\s*(.+)/.exec(all);
+    if (!/VENTAS POR CANTIDAD/i.test(all) || !fi) throw new Error(`${fileName}: no encontré el reporte "Ventas por cantidad" con sus fechas`);
+    const lines = [];
+    let cur = null, total = null;
+    for (let i = 0; i < txts.length; i++) {
+      const o = txts[i];
+      if (o.x < 0.3 && /^[A-Z]{2,4}\d{2,4}$/.test(o.t)) { cur = { code: o.t, name: '', qty: null, value: null, y: o.y }; lines.push(cur); continue; }
+      if (o.t === 'Total') { const nx = txts[i + 1]; if (nx && /^-?[\d.,]+$/.test(nx.t)) total = num(nx.t); cur = null; continue; }
+      if (!cur) continue;
+      if (/^-?[\d.,]+$/.test(o.t) && o.x > 1.5 && Math.abs(o.y - cur.y) < 0.02) {
+        if (o.x < 2.4 && cur.qty === null) cur.qty = num(o.t); else if (o.x >= 2.4) cur.value = num(o.t);
+      } else if (o.x > 0.4 && o.x < 1.5 && o.y >= cur.y - 0.02 && o.y < cur.y + 0.2) cur.name = (cur.name + ' ' + o.t).trim();
+    }
+    const bad = lines.filter((l) => l.qty === null || l.value === null);
+    if (bad.length) throw new Error(`${fileName}: no pude leer la cantidad o el valor de ${bad.map((l) => l.code).join(', ')}`);
+    const sum = lines.reduce((s, l) => s + l.value, 0);
+    return { file: fileName, point: pv ? pv[1].trim() : 'Caja', from: date(fi[1]), to: date(ff ? ff[1] : fi[1]),
+      lines: lines.map(({ y, ...l }) => l), total, sum, ok: total === null || Math.abs(total - sum) < 1 };
+  }
+  const cleanName = (s) => String(s).replace(/\b20\d\d\b/g, '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  const titleCase = (s) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+  // Clave aproximada: sin tildes, sin años, sin "PCN", sin letras repetidas (mozarella = mozzarella)
+  const fuzzy = (s) => key(cleanName(s).replace(/1\/2/g, '').replace(/\bpcn\.?/gi, '').replace(/\bporci[oó]n\b/gi, '')).replace(/(.)\1+/g, '$1');
+  function matchLine(l) {
+    const saved = (db.salesMap || {})[l.code];
+    if (saved && (saved.ignore || pById(saved.product_id))) return { ...saved, how: 'guardado' };
+    const half = /1\/2/.test(l.name);
+    const bySku = db.products.find((x) => x.active && x.sku === l.code);
+    if (bySku && !half) return { product_id: bySku.id, factor: 1, how: 'código' };
+    const f = fuzzy(l.name);
+    const cands = db.products.filter((x) => x.active && f && (fuzzy(x.name) === f || fuzzy(x.name).startsWith(f) || f.startsWith(fuzzy(x.name))));
+    cands.sort((a, b) => Math.abs(fuzzy(a.name).length - f.length) - Math.abs(fuzzy(b.name).length - f.length));
+    if (cands.length) return { product_id: cands[0].id, factor: half ? 0.5 : 1, how: 'nombre' };
+    if (bySku) return { product_id: bySku.id, factor: half ? 0.5 : 1, how: 'código' };
+    return null;
+  }
+  const isManualSale = (m) => m.type === 'salida' && !m.transfer_id && !m.import_id && !m.closing_id;
 })();

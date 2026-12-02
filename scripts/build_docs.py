@@ -38,7 +38,17 @@ html = patch(html, [
         <p class="hint" id="backupInfo"></p>
       </div>'''),
     ('Descargar Excel (CSV)</a>', 'Descargar para Excel</a>'),
-    ('<script src="app.js"></script>', '<script src="local-api.js"></script>\n<script src="app.js"></script>'),
+    ('    <section id="tab-movimiento" class="hidden">\n', '''    <section id="tab-movimiento" class="hidden">
+      <div class="card">
+        <h2>Importar ventas de SEVEN</h2>
+        <p class="hint" style="margin:0 0 12px">Sube el archivo .ndr del reporte "Ventas por cantidad". Puedes subir varios días a la vez. Antes de guardar ves una vista previa.</p>
+        <label class="button secondary file-btn">Subir archivo de ventas<input type="file" id="impInput" accept=".ndr" multiple></label>
+        <p class="error" id="impError"></p>
+        <p class="hint" id="impResult"></p>
+      </div>
+'''),
+    ('<dialog id="photoDialog"', '<dialog id="impDialog" class="imp-dialog"><div id="impBody"></div></dialog>\n<dialog id="photoDialog"'),
+    ('<script src="app.js"></script>', '<script src="local-api.js"></script>\n<script src="app.js"></script>\n<script src="import-sales.js"></script>'),
 ], 'html')
 open(DST + 'index.html', 'w').write(html)
 
@@ -47,6 +57,18 @@ css = open(SRC + 'styles.css').read() + '''
 .file-btn { flex:0 0 auto; flex-direction:row; margin:0; min-width:0; cursor:pointer; }
 .file-btn input { display:none; }
 #backupBtn { flex:0 0 auto; }
+.imp-dialog { width: min(820px, 96vw); max-height: 92vh; overflow: auto; }
+.imp-report { margin-top: 14px; }
+.imp-rhead { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 6px; font-size: 14px; }
+.imp-rhead span { color: var(--muted); }
+.imp-table td { vertical-align: middle; font-size: 14px; }
+.imp-table td small { color: var(--muted); font-size: 11px; }
+.imp-table select { min-width: 170px; max-width: 230px; padding: 8px; font-size: 13px; }
+.imp-table tr.imp-new td { background: color-mix(in srgb, #f59e0b 14%, transparent); }
+.imp-half { display: flex; flex-direction: row; gap: 4px; align-items: center; font-size: 13px; color: var(--muted); white-space: nowrap; margin: 0; }
+.imp-half input { width: auto; }
+.imp-warn { background: var(--field); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
+.imp-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
 '''
 open(DST + 'styles.css', 'w').write(css)
 

@@ -41,3 +41,7 @@ Las tablas se crean solas al arrancar.
 ## Pendientes en SEVEN
 
 Al guardar una hoja o comanda puedes marcar **Pendiente de hacer en SEVEN**. Las pendientes salen en Inicio, de todos los meses, hasta que toques **Hecho**. En Traspasos cada hoja muestra si está pendiente o ya hecha, y se puede deshacer.
+
+## Importar ventas de SEVEN
+
+En **Registrar → Importar ventas de SEVEN** se sube el archivo `.ndr` del reporte "Ventas por cantidad" (uno o varios días). La app lo lee en el celular, empareja cada línea por código o por nombre (las "1/2 PCN" cuentan como media porción), muestra una vista previa y descuenta las ventas en la fecha final del reporte. Las elecciones quedan recordadas por código. Si se vuelve a importar el mismo punto y fechas, reemplaza la importación anterior. Las ventas que ya estaban registradas a mano en esas fechas solo se borran si se marca la casilla. Por ahora solo en la versión local (docs/).
