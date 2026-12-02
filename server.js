@@ -2,6 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { pool, migrate } = require('./db');
+const transfers = require('./transfers');
 
 const PORT = process.env.PORT || 3000;
 const TZ = process.env.APP_TZ || 'America/Bogota';
@@ -9,7 +10,7 @@ const PASSWORD = process.env.APP_PASSWORD || 'cambiame';
 const SECRET = process.env.SESSION_SECRET || crypto.createHash('sha256').update('inv:' + PASSWORD).digest('hex');
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 
 // ---------- Autenticación simple (una contraseña) ----------
 function sign(value) {
@@ -52,7 +53,7 @@ app.use('/api', (req, res, next) => {
   if (validToken(getCookie(req, 'inv_session'))) return next();
   res.status(401).json({ error: 'No autenticado' });
 });
-app.get('/api/me', (req, res) => res.json({ ok: true, tz: TZ }));
+app.get('/api/me', (req, res) => res.json({ ok: true, tz: TZ, photoReading: !!process.env.ANTHROPIC_API_KEY }));
 
 // ---------- Utilidades ----------
 const STOCK_SQL = `COALESCE(SUM(CASE m.type WHEN 'entrada' THEN m.quantity WHEN 'salida' THEN -m.quantity ELSE m.quantity END), 0)`;
@@ -174,7 +175,7 @@ async function buildReport(month) {
   if (!/^\d{4}-\d{2}$/.test(month || '')) throw bad('Mes inválido (formato AAAA-MM)');
   const start = `${month}-01`;
   const movs = await pool.query(`
-    SELECT m.id, m.type, m.quantity::float AS quantity, m.unit_price::float AS unit_price, m.note,
+    SELECT m.id, m.transfer_id, m.type, m.quantity::float AS quantity, m.unit_price::float AS unit_price, m.note,
            p.id AS product_id, p.name AS product_name, p.unit,
            to_char(m.occurred_at AT TIME ZONE $1, 'YYYY-MM-DD') AS day,
            to_char(m.occurred_at AT TIME ZONE $1, 'HH24:MI') AS time
@@ -232,8 +233,10 @@ app.get('/api/report.csv', wrap(async (req, res) => {
   res.send('﻿' + lines.join('\r\n'));
 }));
 
+transfers.register(app, { wrap, bad, num, TZ });
+
 app.use(express.static(path.join(__dirname, 'public')));
 
-migrate().then(() => {
+migrate().then(transfers.migrateTransfers).then(() => {
   app.listen(PORT, () => console.log(`Inventario escuchando en puerto ${PORT} (zona horaria ${TZ})`));
 }).catch((e) => { console.error('Error al iniciar la base de datos', e); process.exit(1); });

@@ -48,3 +48,20 @@ dialog { border:none; border-radius:14px; padding:20px; width:min(520px, 94vw); 
 dialog::backdrop { background:rgba(0,0,0,.35); }
 .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
 @media (max-width:600px) { header strong { display:none; } main { padding:10px; } }
+
+.tr-grid { display:grid; grid-template-columns:minmax(0,260px) minmax(0,1fr); gap:16px; margin-bottom:12px; }
+@media (max-width:700px) { .tr-grid { grid-template-columns:minmax(0,1fr); } }
+.photo-drop { border:2px dashed var(--line); border-radius:12px; min-height:180px; display:flex; align-items:center; justify-content:center; text-align:center; cursor:pointer; padding:8px; overflow:hidden; color:var(--muted); }
+.photo-drop input { display:none; }
+.photo-drop img { max-width:100%; max-height:320px; border-radius:8px; }
+.tr-photo > button { width:100%; margin-top:8px; }
+.tr-items input { width:100%; padding:7px 8px; }
+.tr-items td { padding:4px; } .tr-items td.num input { text-align:right; min-width:64px; }
+.tr-items td:first-child { min-width:180px; } .tr-items td:nth-child(2) input { min-width:56px; }
+label.check { flex-direction:row; align-items:center; gap:8px; color:var(--text); font-size:14px; margin-top:12px; }
+.tr-card { display:grid; grid-template-columns:88px minmax(0,1fr); gap:12px; border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px; }
+.tr-card img, .tr-card .nophoto { width:88px; height:88px; object-fit:cover; border-radius:8px; background:var(--bg); cursor:zoom-in; display:flex; align-items:center; justify-content:center; font-size:12px; color:var(--muted); }
+.tr-card .head { display:flex; gap:8px; flex-wrap:wrap; align-items:baseline; }
+.tr-card .head strong { flex:1; }
+.tr-card .items { font-size:13px; color:var(--muted); margin-top:4px; }
+.photo-dialog { width:min(900px,96vw); } .photo-dialog img { width:100%; border-radius:8px; }

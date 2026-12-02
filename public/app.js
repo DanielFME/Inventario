@@ -7,6 +7,7 @@ const TYPE_LABEL = { entrada: 'Entrada', salida: 'Salida', ajuste: 'Ajuste' };
 
 let products = [];
 let movType = 'salida';
+let photoReading = false;
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -45,6 +46,7 @@ function openTab(name) {
   if (name === 'movimiento') { loadRecent(); setTimeout(() => $('#movProductInput').focus(), 0); }
   if (name === 'productos') renderProducts();
   if (name === 'reporte') loadReport();
+  if (name === 'traspasos') loadTransfers();
 }
 $$('header nav button').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
 
@@ -223,6 +225,9 @@ async function loadReport() {
       ${movTable(d.movements, { withDate: false })}</details>`;
   }).join('') : '<p class="empty">No hubo movimientos este mes.</p>';
 
+  const trs = await api('/api/transfers?month=' + month);
+  $('#reportTransfers').innerHTML = transferCards(trs, false);
+
   $('#reportProducts').innerHTML = rep.products.length ? `<div class="table-wrap"><table><thead><tr>
     <th>Producto</th><th class="num">Inicial</th><th class="num">Entradas</th><th class="num">Salidas</th><th class="num">Ajustes</th><th class="num">Final</th>
   </tr></thead><tbody>${rep.products.map((p) => `<tr><td>${esc(p.name)}</td>
@@ -231,10 +236,154 @@ async function loadReport() {
     : '<p class="empty">Sin datos.</p>';
 }
 
+// ---------- Traspasos ----------
+let trPhotoData = null;
+
+function transferCards(list, withDelete = true) {
+  if (!list.length) return '<p class="empty">No hay hojas registradas en este mes.</p>';
+  return list.map((t) => {
+    const date = new Date(t.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+    const img = t.has_photo ? `<img src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" data-photo="${t.id}" alt="Foto hoja ${esc(t.number)}" loading="lazy">` : '<div class="nophoto">Sin foto</div>';
+    const items = t.items.map((i) => `${esc(i.name)}: ${fmtNum(i.delivered)}${i.returned ? ` (dev. ${fmtNum(i.returned)})` : ''}`).join(' · ');
+    return `<div class="tr-card">${img}<div>
+      <div class="head"><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'} · ${esc(date)}</strong>
+        <span class="chip">${esc(t.from_location || '')}${t.to_location ? ' → ' + esc(t.to_location) : ''}</span>
+        ${withDelete ? `<button class="small danger" data-del-tr="${t.id}">Borrar</button>` : ''}</div>
+      <div class="items">${items}</div>${t.note ? `<div class="items">${esc(t.note)}</div>` : ''}</div></div>`;
+  }).join('');
+}
+
+document.addEventListener('click', async (e) => {
+  const ph = e.target.dataset && e.target.dataset.photo;
+  if (ph) { $('#photoBig').src = e.target.src; $('#photoDialog').showModal(); return; }
+  const del = e.target.dataset && e.target.dataset.delTr;
+  if (!del) return;
+  if (!confirm('¿Borrar esta hoja? También se borran sus movimientos del inventario.')) return;
+  await api('/api/transfers/' + del, { method: 'DELETE' });
+  await loadProducts();
+  loadTransfers();
+});
+
+async function loadTransfers() {
+  const month = $('#trMonth').value || today().slice(0, 7);
+  $('#trMonth').value = month;
+  const list = await api('/api/transfers?month=' + month);
+  $('#trList').innerHTML = transferCards(list);
+  const locs = [...new Set(list.flatMap((t) => [t.from_location, t.to_location]).filter(Boolean))];
+  $('#locList').innerHTML = locs.map((l) => `<option value="${esc(l)}">`).join('');
+}
+$('#trMonth').addEventListener('change', loadTransfers);
+
+function trRow(it = {}) {
+  const tr = document.createElement('tr');
+  const p = it.product_id ? products.find((x) => x.id === it.product_id) : null;
+  const name = p ? productLabel(p) : (it.description || '');
+  tr.innerHTML = `<td><input class="tr-prod" list="productList" placeholder="Busca o escribe uno nuevo" value="${esc(name)}"></td>
+    <td><input class="tr-unit" value="${esc(it.unit || (p && p.unit) || 'und')}"></td>
+    ${['requested', 'delivered', 'returned', 'consumed'].map((k) => `<td class="num"><input type="number" step="any" min="0" inputmode="decimal" class="tr-${k}" value="${esc(it[k] ?? '')}"></td>`).join('')}
+    <td><button type="button" class="small link" title="Quitar">✕</button></td>`;
+  tr.querySelector('button').addEventListener('click', () => tr.parentNode.removeChild(tr));
+  // Al escribir la cantidad solicitada se copia a entregada y consumo, para ir rápido
+  tr.querySelector('.tr-requested').addEventListener('input', (e) => {
+    for (const k of ['delivered', 'consumed']) { const i = tr.querySelector('.tr-' + k); if (!i.dataset.touched) i.value = e.target.value; }
+  });
+  for (const k of ['delivered', 'consumed']) tr.querySelector('.tr-' + k).addEventListener('input', (e) => { e.target.dataset.touched = '1'; });
+  $('#trItems').appendChild(tr);
+}
+
+function openTransferForm() {
+  const f = $('#trForm');
+  f.reset();
+  trPhotoData = null;
+  $('#trPreview').classList.add('hidden'); $('#photoHint').classList.remove('hidden');
+  $('#trRead').classList.add('hidden'); $('#trReadHint').textContent = '';
+  $('#trError').textContent = '';
+  $('#trItems').innerHTML = '';
+  for (let i = 0; i < 3; i++) trRow();
+  f.transfer_date.value = today();
+  f.classList.remove('hidden');
+  $('#trListCard').classList.add('hidden');
+}
+function closeTransferForm() { $('#trForm').classList.add('hidden'); $('#trListCard').classList.remove('hidden'); }
+$('#trNew').addEventListener('click', openTransferForm);
+$('#trCancel').addEventListener('click', closeTransferForm);
+$('#trAddRow').addEventListener('click', () => trRow());
+
+// Reduce la foto antes de subirla (máx. 1600 px, JPEG)
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+$('#trPhoto').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  trPhotoData = await compressImage(file);
+  $('#trPreview').src = trPhotoData;
+  $('#trPreview').classList.remove('hidden'); $('#photoHint').classList.add('hidden');
+  $('#trRead').classList.toggle('hidden', !photoReading);
+});
+
+$('#trRead').addEventListener('click', async () => {
+  const btn = $('#trRead');
+  btn.disabled = true; $('#trReadHint').textContent = 'Leyendo la hoja… puede tardar unos segundos.';
+  try {
+    const r = await api('/api/transfers/read-photo', { method: 'POST', body: { photo: trPhotoData } });
+    const f = $('#trForm');
+    if (r.number) f.number.value = r.number;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(r.date)) f.transfer_date.value = r.date;
+    if (r.from_location) f.from_location.value = r.from_location;
+    if (r.to_location) f.to_location.value = r.to_location;
+    $('#trItems').innerHTML = '';
+    r.items.forEach((it) => trRow(it));
+    if (!r.items.length) trRow();
+    $('#trReadHint').textContent = `Leí ${r.items.length} artículos. Revisa que todo esté bien antes de guardar.`;
+  } catch (err) { $('#trReadHint').textContent = err.message; }
+  btn.disabled = false;
+});
+
+$('#trForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  $('#trError').textContent = '';
+  const items = [];
+  for (const tr of $$('#trItems tr')) {
+    const label = tr.querySelector('.tr-prod').value.trim();
+    if (!label) continue;
+    const p = findProduct(label);
+    const v = (k) => tr.querySelector('.tr-' + k).value;
+    items.push({ product_id: p ? p.id : null, new_product_name: p ? null : label, unit: tr.querySelector('.tr-unit').value,
+      requested: v('requested'), delivered: v('delivered'), returned: v('returned'), consumed: v('consumed') });
+  }
+  if (!items.length) { $('#trError').textContent = 'Agrega al menos un artículo'; return; }
+  const nuevos = items.filter((i) => !i.product_id).map((i) => i.new_product_name);
+  if (nuevos.length && !confirm(`Se crearán estos productos nuevos: ${nuevos.join(', ')}. ¿Continuar?`)) return;
+  try {
+    await api('/api/transfers', { method: 'POST', body: {
+      number: f.number.value, transfer_date: f.transfer_date.value, from_location: f.from_location.value, to_location: f.to_location.value,
+      note: f.note.value, consumption_as_sale: f.consumption_as_sale.checked, photo: trPhotoData, items } });
+    await loadProducts();
+    closeTransferForm();
+    $('#trMonth').value = f.transfer_date.value.slice(0, 7);
+    loadTransfers();
+  } catch (err) { $('#trError').textContent = err.message; }
+});
+
 // ---------- Inicio de la app ----------
 async function start() {
   try {
-    await api('/api/me');
+    const me = await api('/api/me');
+    photoReading = !!me.photoReading;
     showApp();
     openTab('inicio');
   } catch { showLogin(); }
