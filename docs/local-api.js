@@ -164,7 +164,7 @@
     await ready;
     const u = new URL(url, location.href), path = u.pathname.replace(/^.*?(\/api\/)/, '/api/'), q = Object.fromEntries(u.searchParams);
     let m;
-    if (path === '/api/me') return { ok: true, local: true, photoReading: false };
+    if (path === '/api/me') return { ok: true, local: true, photoReading: !!claudeKey() };
 
     // Productos
     if (path === '/api/products' && method === 'GET')
@@ -227,7 +227,7 @@
       for (const m of db.movements) if (m.type === 'salida' && !m.transfer_id) add(m.product_id, 1);
       return [...score.entries()].sort((a, b) => b[1] - a[1]).slice(0, Number(q.limit) || 12).map(([id]) => id);
     }
-    if (path === '/api/transfers/read-photo') err('La lectura automática de fotos no está disponible en la versión local.');
+    if (path === '/api/transfers/read-photo') return readPhoto(body.photo);
     const putM = path.match(/^\/api\/transfers\/(\d+)$/);
     if ((path === '/api/transfers' && method === 'POST') || (putM && method === 'PUT')) {
       const b = body;
@@ -852,6 +852,111 @@
   });
   window.addEventListener('online', () => syncNow().catch(() => {}));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow().catch(() => {}); });
+
+// ---------- Lectura de la foto con Claude (con la llave de API del usuario) ----------
+  const CLAUDE_KEY = 'inventario-claude-key';
+  function claudeKey() { try { return localStorage.getItem(CLAUDE_KEY) || ''; } catch { return ''; } }
+  let sdkLoading = null;
+  function loadSdk() {
+    if (window.Anthropic) return Promise.resolve(window.Anthropic);
+    sdkLoading = sdkLoading || new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/anthropic-sdk.js';
+      s.onload = () => resolve(window.Anthropic);
+      s.onerror = () => { sdkLoading = null; reject(new Error('No se pudo cargar el lector. Revisa el internet.')); };
+      document.head.appendChild(s);
+    });
+    return sdkLoading;
+  }
+  const READ_SCHEMA = {
+    type: 'object', additionalProperties: false,
+    required: ['kind', 'direction', 'number', 'date', 'from_location', 'to_location', 'items', 'notes'],
+    properties: {
+      kind: { type: 'string', enum: ['hoja_traspaso', 'comanda', 'otro'] },
+      direction: { type: 'string', enum: ['entrada', 'salida', 'desconocida'] },
+      number: { type: 'string' },
+      date: { type: 'string' },
+      from_location: { type: 'string' },
+      to_location: { type: 'string' },
+      items: { type: 'array', items: { type: 'object', additionalProperties: false,
+        required: ['ref', 'written_name', 'unit', 'requested', 'delivered', 'returned', 'consumed'],
+        properties: { ref: { type: 'string' }, written_name: { type: 'string' }, unit: { type: 'string' },
+          requested: { type: 'number' }, delivered: { type: 'number' }, returned: { type: 'number' }, consumed: { type: 'number' } } } },
+      notes: { type: 'string' },
+    },
+  };
+  async function readPhoto(photo) {
+    const key = claudeKey();
+    if (!key) err('Primero guarda tu llave de Claude en Inicio → Lectura de fotos con IA.');
+    const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(photo || '');
+    if (!m) err('Toma primero la foto de la hoja');
+    if (!navigator.onLine) err('Sin internet. Guarda la foto y la lees después.');
+    const Anthropic = await loadSdk();
+    const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 2 });
+    const prods = db.products.filter((p) => p.active);
+    const refOf = new Map(prods.map((p, i) => [`P${i + 1}`, p]));
+    const own = (() => { try { return localStorage.getItem('mi-punto') || 'Tennis'; } catch { return 'Tennis'; } })();
+    const prompt = `Eres el asistente de inventario del punto de venta "${own}" (Café Tennis, Club Campestre El Rancho, Colombia). Hoy es ${dayStr(new Date())}.
+Lee la foto y extrae el traspaso. Puede ser:
+- Una hoja "Traspaso de productos" (verde, escrita a mano, o impresa) con columnas Artículo, Unidad, Solicitada, Entregada, Devolución, Consumo, número de hoja, fecha y los puntos de origen y destino.
+- Una o varias comandas de El Rancho (número rojo de 6 dígitos, área, mesa, fecha DIA/MES/AÑO y la descripción con cantidad y producto), normalmente con un sello o nota "Traspaso hacia ...".
+
+Reglas:
+- direction: "entrada" si los productos llegan a ${own}; "salida" si salen de ${own} hacia otro punto (por ejemplo una comanda con "Traspaso hacia Terraza del Parque" es salida hacia Terraza del Parque). Si no se puede saber, "desconocida".
+- number: el número de la hoja o de la comanda, solo dígitos. Si hay varias comandas en la foto, usa la primera y menciona las otras en notes.
+- date: en formato AAAA-MM-DD; si falta el año usa el actual; si no hay fecha, cadena vacía.
+- from_location / to_location: nombres de los puntos, en forma corta y legible (ej. "Panadería", "${own}", "Terraza del Parque").
+- items: una fila por producto. Empareja cada uno con la lista de productos de abajo y pon su código en ref (ej. "P12"). Abreviaturas comunes: "pan yuca"/"panyuca"/"pandeyuca" = Pan de yuca; "PCN" = porción. Si no corresponde a ninguno, ref = "" y deja el nombre como está escrito en written_name.
+- Cantidades: si en una comanda solo hay una cantidad, ponla en requested y delivered. Si una casilla está vacía, 0. "1/2" = 0.5.
+- notes: en español y corto, lo que no se lea bien o te genere duda. Cadena vacía si todo está claro.
+
+Productos (ref | nombre | unidad):
+${prods.map((p, i) => `P${i + 1} | ${p.name} | ${p.unit}`).join('\n')}`;
+    let res;
+    try {
+      res = await client.beta.messages.create({
+        model: 'claude-opus-5-5',
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: READ_SCHEMA } },
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } },
+          { type: 'text', text: prompt },
+        ] }],
+      });
+    } catch (e) {
+      if (e instanceof Anthropic.AuthenticationError) err('La llave de Claude no es válida. Revisa que la copiaste completa.');
+      if (e instanceof Anthropic.PermissionDeniedError) err('Esa llave no tiene permiso para usar Claude.');
+      if (e instanceof Anthropic.RateLimitError) err('Claude está ocupado en este momento. Intenta de nuevo en un minuto.');
+      if (e instanceof Anthropic.BadRequestError && /credit|balance|billing/i.test(e.message)) err('Tu cuenta de Claude no tiene saldo. Recarga en console.anthropic.com → Billing.');
+      if (e instanceof Anthropic.APIConnectionError) err('No hay conexión con Claude. Revisa el internet.');
+      if (e instanceof Anthropic.APIError) err('Claude respondió con un error (' + (e.status || '') + '): ' + e.message);
+      throw e;
+    }
+    if (res.stop_reason === 'refusal') err('Claude no pudo leer esta foto. Llénala a mano.');
+    if (res.stop_reason === 'max_tokens') err('La hoja es muy larga para leerla de una vez. Llénala a mano.');
+    const textBlock = res.content.find((b) => b.type === 'text');
+    let out;
+    try { out = JSON.parse(textBlock.text); } catch { err('No entendí la respuesta de Claude. Intenta de nuevo.'); }
+    return {
+      kind: out.kind,
+      direction: out.direction === 'desconocida' ? null : out.direction,
+      number: (out.number || '').replace(/\D/g, ''),
+      date: /^\d{4}-\d{2}-\d{2}$/.test(out.date) ? out.date : '',
+      from_location: out.from_location, to_location: out.to_location, notes: out.notes,
+      items: (out.items || []).map((it) => {
+        const p = refOf.get(it.ref);
+        return { product_id: p ? p.id : null, description: p ? p.name : it.written_name, unit: it.unit || (p && p.unit) || 'und',
+          requested: it.requested || '', delivered: it.delivered || '', returned: it.returned || '', consumed: it.consumed || '' };
+      }),
+    };
+  }
+  window.localStore.ai = {
+    hasKey: () => !!claudeKey(),
+    setKey(k) { k = String(k || '').trim(); if (!/^sk-ant-/.test(k)) err('La llave debe empezar por sk-ant-'); localStorage.setItem(CLAUDE_KEY, k); },
+    clearKey() { localStorage.removeItem(CLAUDE_KEY); },
+  };
 
   const isManualSale = (m) => m.type === 'salida' && !m.transfer_id && !m.import_id && !m.closing_id && !m.private;
 })();

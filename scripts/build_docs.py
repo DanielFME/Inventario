@@ -29,6 +29,19 @@ html = patch(html, [
         <h2>Movimientos de hoy</h2>
         <div id="todayMovs"></div>
       </div>
+      <div class="card" id="aiCard">
+        <h2>Lectura de fotos con IA</h2>
+        <div id="aiOff">
+          <p class="hint" style="margin:0 0 12px">Pega tu llave de Claude (empieza por sk-ant-) para que al tomar la foto de una hoja o comanda se llenen solos los campos. La llave queda solo en este equipo.</p>
+          <label>Llave de Claude<input id="aiKey" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+          <button type="button" id="aiSave">Guardar llave</button>
+          <p class="error" id="aiError"></p>
+        </div>
+        <div id="aiOn" class="hidden">
+          <p class="hint" style="margin:0 0 12px">Activa. Al tomar la foto en una hoja nueva, Claude la lee y llena los campos. Revisa antes de guardar.</p>
+          <button type="button" class="secondary" id="aiRemove">Quitar llave</button>
+        </div>
+      </div>
       <div class="card" id="syncCard">
         <h2>Sincronizar celular y PC</h2>
         <div id="syncOff">

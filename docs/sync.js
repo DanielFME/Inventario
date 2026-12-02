@@ -90,5 +90,17 @@
       alert(`Listo: quedaron ${r.products} productos${r.movements ? ` con ${r.movements} cantidades de inventario inicial` : ' con el stock en 0'}.`);
     } catch (err) { $('#resetError').textContent = err.message; }
   });
+  // Llave de Claude para leer fotos
+  function renderAi() {
+    const on = localStore.ai.hasKey();
+    $('#aiOff').classList.toggle('hidden', on); $('#aiOn').classList.toggle('hidden', !on);
+    photoReading = on;
+  }
+  $('#aiSave').addEventListener('click', () => {
+    $('#aiError').textContent = '';
+    try { localStore.ai.setKey($('#aiKey').value); $('#aiKey').value = ''; renderAi(); } catch (e) { $('#aiError').textContent = e.message; }
+  });
+  $('#aiRemove').addEventListener('click', () => { if (confirm('¿Quitar la llave de este equipo?')) { localStore.ai.clearKey(); renderAi(); } });
+  renderAi();
   render();
 })();

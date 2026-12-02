@@ -73,3 +73,7 @@ En **Inicio → Sincronizar celular y PC** se conecta un repositorio **privado**
 - Sincroniza al abrir la app, 3 segundos después de cada cambio, cada 2 minutos y al volver el internet. Sin internet sigue funcionando igual.
 - La mezcla es por registro (de tres vías contra la última sincronización), así que cambios hechos en dos equipos a la vez no se pisan. Los ids nuevos son únicos entre equipos.
 - Al conectar un equipo que ya tiene datos mientras la nube también tiene, pide elegir con cuáles quedarse y descarga antes un respaldo.
+
+## Lectura de fotos con IA (Claude)
+
+En **Inicio → Lectura de fotos con IA** se pega una llave de API de Claude (`sk-ant-…`), que queda solo en ese equipo (no se sincroniza ni se sube al repo). Al tomar la foto de una hoja nueva, la app llama directamente a la API de Anthropic desde el navegador con el SDK oficial (`docs/vendor/anthropic-sdk.js`, `@anthropic-ai/sdk` 1.16.0 empaquetado con esbuild, `dangerouslyAllowBrowser`), modelo `claude-opus-5-5` con salida estructurada (JSON schema) y *fallback* del lado del servidor. Llena número, fecha, De/Para, entrada o salida y los artículos emparejados con tus productos; siempre se revisa antes de guardar.

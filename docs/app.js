@@ -582,6 +582,9 @@ $('#trPhoto').addEventListener('change', async (e) => {
   $('#trPreview').src = trPhotoData;
   $('#trPreview').classList.remove('hidden'); $('#photoHint').classList.add('hidden');
   $('#trRead').classList.toggle('hidden', !photoReading);
+  // Si la hoja está vacía, la lee sola
+  const empty = !$$('#trItems .tr-prod').some((i) => i.value.trim());
+  if (photoReading && empty) $('#trRead').click();
 });
 
 $('#trRead').addEventListener('click', async () => {
@@ -590,6 +593,7 @@ $('#trRead').addEventListener('click', async () => {
   try {
     const r = await api('/api/transfers/read-photo', { method: 'POST', body: { photo: trPhotoData } });
     const f = $('#trForm');
+    if (r.direction === 'entrada' || r.direction === 'salida') setTrDir(r.direction);
     if (r.number) f.number.value = r.number;
     if (/^\d{4}-\d{2}-\d{2}$/.test(r.date)) f.transfer_date.value = r.date;
     if (r.from_location) f.from_location.value = r.from_location;
@@ -597,7 +601,11 @@ $('#trRead').addEventListener('click', async () => {
     $('#trItems').innerHTML = '';
     r.items.forEach((it) => trRow(it));
     if (!r.items.length) trRow();
-    $('#trReadHint').textContent = `Leí ${r.items.length} artículos. Revisa que todo esté bien antes de guardar.`;
+    const sinProducto = r.items.filter((i) => !i.product_id).length;
+    $('#trReadHint').textContent = `Leí ${r.items.length} artículos. Revisa que todo esté bien antes de guardar.`
+      + (sinProducto ? ` ${sinProducto} no coinciden con tus productos: si los dejas así, se crean nuevos.` : '')
+      + (r.notes ? ' Nota: ' + r.notes : '');
+    syncQuick();
   } catch (err) { $('#trReadHint').textContent = err.message; }
   btn.disabled = false;
 });
