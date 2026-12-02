@@ -32,6 +32,15 @@
 
   <main>
     <section id="tab-inicio">
+      <div class="quick-actions">
+        <button type="button" class="quick in" id="qkIn"><span class="q-ico">↓</span><span><strong>Recibir</strong><small>Entrada</small></span></button>
+        <button type="button" class="quick out" id="qkOut"><span class="q-ico">↑</span><span><strong>Entregar</strong><small>Salida</small></span></button>
+      </div>
+      <div class="card hidden" id="draftCard">
+        <h2>Hojas por completar</h2>
+        <p class="hint">Guardaste la foto con afán. Toca una para llenar los productos.</p>
+        <div id="draftList"></div>
+      </div>
       <div class="stats" id="stats"></div>
       <div class="card hidden" id="sevenCard">
         <h2>Pendientes en SEVEN</h2>
@@ -83,7 +92,7 @@
 
     <section id="tab-traspasos" class="hidden">
       <form id="trForm" class="card hidden">
-        <div class="toolbar"><h2>Nueva hoja de traspaso</h2><button type="button" class="secondary" id="trCancel">Cancelar</button></div>
+        <div class="toolbar"><h2 id="trFormTitle">Nueva hoja de traspaso</h2><button type="button" class="secondary" id="trCancel">Cancelar</button></div>
         <div class="segmented" id="trDir">
           <button type="button" data-dir="entrada" class="active">Entrada a mi punto</button>
           <button type="button" data-dir="salida">Salida de mi punto</button>
@@ -96,6 +105,7 @@
               <img id="trPreview" class="hidden" alt="Foto de la hoja">
               <span id="photoHint">Toca para tomar o subir la foto de la hoja</span>
             </label>
+            <p class="hint" id="trPhotoTip">¿Con afán? Toma la foto y guarda. Los productos los llenas después.</p>
             <button type="button" id="trRead" class="secondary hidden">Leer la foto y llenar los artículos</button>
             <p class="hint" id="trReadHint"></p>
           </div>
@@ -111,6 +121,8 @@
             </div>
           </div>
         </div>
+        <div class="quick-head"><h3>Toca para sumar</h3><span class="hint" id="trQuickTotal"></span></div>
+        <div class="quick-grid" id="trQuick"></div>
         <div class="table-wrap">
           <table class="tr-items"><thead><tr>
             <th>Artículo</th><th>Unidad</th><th class="num">Solicitada</th><th class="num">Entregada</th><th class="num">Devolución</th><th class="num">Consumo</th><th></th>

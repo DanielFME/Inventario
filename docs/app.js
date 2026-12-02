@@ -1,5 +1,5 @@
 const $ = (s) => document.querySelector(s);
-const $$ = (s) => document.querySelectorAll(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtNum = (n) => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 3 });
 const fmtMoney = (n) => Number(n || 0).toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
@@ -90,6 +90,7 @@ document.addEventListener('click', async (e) => {
 // ---------- Inicio ----------
 async function loadHome() {
   loadSeven();
+  loadDrafts();
   await loadProducts();
   const month = today().slice(0, 7);
   const [rep, todayMovs] = await Promise.all([
@@ -280,8 +281,19 @@ const DIR_HINT = {
   entrada: 'Llega a tu punto: lo entregado suma al inventario y las devoluciones restan.',
   salida: 'Sale de tu punto: lo entregado resta del inventario y lo que te devuelvan vuelve a sumar.',
 };
+// Tu punto de venta (se recuerda el último que usaste de tu lado)
+const myPoint = () => { try { return localStorage.getItem('mi-punto') || 'Tennis'; } catch { return 'Tennis'; } };
+let trEditing = null;
 function setTrDir(d) {
+  const f = $('#trForm');
+  const own = myPoint();
+  if (d !== trDir) {
+    // Al cambiar de entrada a salida, tu punto pasa al otro lado
+    if (d === 'salida' && f.to_location.value === own && !f.from_location.value) { f.to_location.value = ''; f.from_location.value = own; }
+    if (d === 'entrada' && f.from_location.value === own && !f.to_location.value) { f.from_location.value = ''; f.to_location.value = own; }
+  }
   trDir = d;
+  loadQuick();
   $$('#trDir button').forEach((b) => b.classList.toggle('active', b.dataset.dir === d));
   $('#trDirHint').textContent = DIR_HINT[d];
   $('#consumoCheck').classList.toggle('hidden', d !== 'entrada');
@@ -334,7 +346,7 @@ function transferCards(list, withDelete = true) {
           <span class="r-num">${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</span>
           <span class="r-date">${esc(trDate(t))}</span>
           <span class="r-items">${items}</span>
-          <span class="r-tags"><span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span>${sevenTag(t)}</span>
+          <span class="r-tags">${t.incomplete ? '<span class="tag draft">Por completar</span>' : ''}<span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span>${sevenTag(t)}</span>
         </button>`;
       }).join('')}</div></details>`;
   }).join('');
@@ -368,12 +380,20 @@ function openTransferSheet(id) {
       <tfoot><tr><td>Total</td><td></td>${cols.map((k) => `<td class="num">${fmtNum(sum(k))}</td>`).join('')}</tr></tfoot></table></div>
     ${t.note ? `<p class="sh-note">${esc(t.note)}</p>` : ''}
     ${t.has_photo ? `<img class="sh-photo" src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" data-photo="${t.id}" alt="Foto de la hoja">` : '<p class="empty">Sin foto.</p>'}
-    <div class="actions">${t.withDelete ? `<button type="button" class="secondary danger" data-del-tr="${t.id}">Borrar hoja</button>` : ''}<button type="button" class="secondary" id="trSheetClose">Cerrar</button></div>`;
+    <div class="actions">${t.withDelete ? `<button type="button" class="secondary danger" data-del-tr="${t.id}">Borrar hoja</button>` : ''}${t.withDelete ? `<button type="button" class="${t.incomplete ? '' : 'secondary'}" data-tr-edit="${t.id}">${t.incomplete ? 'Completar' : 'Editar'}</button>` : ''}<button type="button" class="secondary" id="trSheetClose">Cerrar</button></div>`;
   $('#trSheetClose').onclick = () => $('#trSheet').close();
   if (!$('#trSheet').open) $('#trSheet').showModal();
 }
 
 document.addEventListener('click', async (e) => {
+  const ed = e.target.closest && e.target.closest('[data-tr-edit]');
+  if (ed) {
+    const t = trById.get(String(ed.dataset.trEdit));
+    if ($('#trSheet').open) $('#trSheet').close();
+    openTab('traspasos');
+    openTransferForm(t.direction, t);
+    return;
+  }
   const open = e.target.closest && e.target.closest('[data-tr-open]');
   if (open) { openTransferSheet(open.dataset.trOpen); return; }
   const sv = e.target.dataset && e.target.dataset.seven;
@@ -398,6 +418,19 @@ document.addEventListener('click', async (e) => {
   loadTransfers();
   loadSeven();
 });
+
+// Hojas guardadas solo con la foto, para completar después
+async function loadDrafts() {
+  let list = [];
+  try { list = await api('/api/transfers?incomplete=1'); } catch { list = []; }
+  $('#draftCard').classList.toggle('hidden', !list.length);
+  list.forEach((t) => trById.set(String(t.id), { ...t, withDelete: true }));
+  $('#draftList').innerHTML = list.map((t) => {
+    const img = t.has_photo ? `<img src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" alt="">` : '';
+    return `<button type="button" class="draft-row" data-tr-edit="${t.id}">${img}<span><strong>${t.direction === 'salida' ? 'Entrega' : 'Recibo'}${t.number ? ' No. ' + esc(t.number) : ''}</strong>
+      <small>${esc(trDate(t))}${trPlace(t) !== 'Sin punto' ? ' · ' + esc(trPlace(t)) : ''}</small></span><span class="tag draft">Completar</span></button>`;
+  }).join('');
+}
 
 // Traspasos que faltan por hacer en SEVEN (todos los meses), en Inicio
 async function loadSeven() {
@@ -440,22 +473,89 @@ function trRow(it = {}) {
   $('#trItems').appendChild(tr);
 }
 
-function openTransferForm() {
+function openTransferForm(dir = 'entrada', existing = null) {
   const f = $('#trForm');
   f.reset();
   trPhotoData = null;
-  $('#trPreview').classList.add('hidden'); $('#photoHint').classList.remove('hidden');
+  trEditing = existing ? existing.id : null;
+  $('#trFormTitle').textContent = existing ? (existing.incomplete ? 'Completar hoja' : 'Editar hoja') : 'Nueva hoja de traspaso';
+  const url = existing && existing.has_photo ? (existing.photo_url || '/api/transfers/' + existing.id + '/photo') : null;
+  $('#trPreview').classList.toggle('hidden', !url); $('#photoHint').classList.toggle('hidden', !!url);
+  if (url) $('#trPreview').src = url;
   $('#trRead').classList.add('hidden'); $('#trReadHint').textContent = '';
   $('#trError').textContent = '';
   $('#trItems').innerHTML = '';
-  for (let i = 0; i < 3; i++) trRow();
-  f.transfer_date.value = today();
-  setTrDir('entrada');
+  trDir = null;
+  if (existing) {
+    for (const k of ['number', 'from_location', 'to_location', 'note']) f[k].value = existing[k] || '';
+    f.transfer_date.value = existing.transfer_date;
+    f.seven_pending.checked = !!existing.seven_pending;
+    f.consumption_as_sale.checked = existing.consumption_as_sale !== false;
+    existing.items.forEach((it) => trRow(it));
+    setTrDir(existing.direction === 'salida' ? 'salida' : 'entrada');
+  } else {
+    f.transfer_date.value = today();
+    if (dir === 'salida') f.from_location.value = myPoint(); else f.to_location.value = myPoint();
+    setTrDir(dir);
+  }
+  if (!$('#trItems').children.length) for (let i = 0; i < 2; i++) trRow();
   f.classList.remove('hidden');
   $('#trListCard').classList.add('hidden');
+  f.scrollIntoView({ block: 'start' });
 }
+
+// Productos frecuentes: un toque suma 1, el botón − resta
+async function loadQuick() {
+  let ids = [];
+  try { ids = await api('/api/frequent?direction=' + trDir); } catch { ids = []; }
+  const list = ids.map((id) => products.find((p) => p.id === id)).filter(Boolean);
+  for (const p of products) { if (list.length >= 12) break; if (!list.includes(p)) list.push(p); }
+  $('#trQuick').innerHTML = list.slice(0, 12).map((p) => `<div class="qchip" data-pid="${p.id}">
+    <button type="button" class="q-plus"><span class="q-name">${esc(p.name)}</span><b class="q-count"></b></button>
+    <button type="button" class="q-minus" aria-label="Restar ${esc(p.name)}">−</button></div>`).join('');
+  syncQuick();
+}
+function rowOf(p) { return $$('#trItems tr').find((tr) => tr.querySelector('.tr-prod').value.trim() === productLabel(p)); }
+function syncQuick() {
+  let total = 0;
+  for (const c of $$('#trQuick .qchip')) {
+    const p = products.find((x) => x.id === Number(c.dataset.pid));
+    const tr = p && rowOf(p);
+    const q = tr ? Number(tr.querySelector('.tr-requested').value || tr.querySelector('.tr-delivered').value || 0) : 0;
+    c.classList.toggle('on', q > 0);
+    c.querySelector('.q-count').textContent = q > 0 ? fmtNum(q) : '';
+  }
+  for (const tr of $$('#trItems tr')) if (tr.querySelector('.tr-prod').value.trim()) total += Number(tr.querySelector('.tr-delivered').value || 0);
+  $('#trQuickTotal').textContent = total ? `${fmtNum(total)} unidades en la hoja` : '';
+}
+function bump(pid, delta) {
+  const p = products.find((x) => x.id === Number(pid));
+  if (!p) return;
+  let tr = rowOf(p);
+  if (!tr) {
+    if (delta < 0) return;
+    tr = $$('#trItems tr').find((r) => !r.querySelector('.tr-prod').value.trim());
+    if (!tr) { trRow(); tr = $('#trItems').lastElementChild; }
+    tr.querySelector('.tr-prod').value = productLabel(p);
+    tr.querySelector('.tr-unit').value = p.unit || 'und';
+  }
+  const req = tr.querySelector('.tr-requested');
+  const q = Math.max(0, Number(req.value || 0) + delta);
+  if (!q) { tr.parentNode.removeChild(tr); if (!$('#trItems').children.length) trRow(); syncQuick(); return; }
+  req.value = q;
+  for (const k of ['delivered', 'consumed']) { const i = tr.querySelector('.tr-' + k); if (!i.dataset.touched) i.value = q; }
+  syncQuick();
+}
+$('#trQuick').addEventListener('click', (e) => {
+  const c = e.target.closest('.qchip');
+  if (!c) return;
+  bump(c.dataset.pid, e.target.closest('.q-minus') ? -1 : 1);
+});
+$('#trItems').addEventListener('input', syncQuick);
 function closeTransferForm() { $('#trForm').classList.add('hidden'); $('#trListCard').classList.remove('hidden'); }
-$('#trNew').addEventListener('click', openTransferForm);
+$('#trNew').addEventListener('click', () => openTransferForm('entrada'));
+$('#qkIn').addEventListener('click', () => { openTab('traspasos'); openTransferForm('entrada'); });
+$('#qkOut').addEventListener('click', () => { openTab('traspasos'); openTransferForm('salida'); });
 $('#trCancel').addEventListener('click', closeTransferForm);
 $('#trAddRow').addEventListener('click', () => trRow());
 
@@ -516,14 +616,18 @@ $('#trForm').addEventListener('submit', async (e) => {
     items.push({ product_id: p ? p.id : null, new_product_name: p ? null : label, code, unit: tr.querySelector('.tr-unit').value,
       requested: v('requested'), delivered: v('delivered'), returned: v('returned'), consumed: v('consumed') });
   }
-  if (!items.length) { $('#trError').textContent = 'Agrega al menos un artículo'; return; }
+  const hasPhoto = !!trPhotoData || !$('#trPreview').classList.contains('hidden');
+  if (!items.length && !hasPhoto) { $('#trError').textContent = 'Agrega al menos un artículo, o toma la foto para completarla después'; return; }
   const nuevos = items.filter((i) => !i.product_id).map((i) => i.new_product_name);
   if (nuevos.length && !confirm(`Se crearán estos productos nuevos: ${nuevos.join(', ')}. ¿Continuar?`)) return;
   try {
-    await api('/api/transfers', { method: 'POST', body: {
+    const own = trDir === 'salida' ? f.from_location.value.trim() : f.to_location.value.trim();
+    if (own) try { localStorage.setItem('mi-punto', own); } catch { /* sin almacenamiento */ }
+    await api('/api/transfers' + (trEditing ? '/' + trEditing : ''), { method: trEditing ? 'PUT' : 'POST', body: {
       number: f.number.value, transfer_date: f.transfer_date.value, from_location: f.from_location.value, to_location: f.to_location.value,
       note: f.note.value, consumption_as_sale: f.consumption_as_sale.checked, seven_pending: f.seven_pending.checked, direction: trDir, photo: trPhotoData, items } });
     loadSeven();
+    loadDrafts();
     await loadProducts();
     closeTransferForm();
     $('#trMonth').value = f.transfer_date.value.slice(0, 7);

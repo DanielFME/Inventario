@@ -208,7 +208,7 @@
 
     // Traspasos
     if (path === '/api/transfers' && method === 'GET') {
-      const list = db.transfers.filter((t) => q.pending === '1' ? (t.seven_pending && !t.seven_done_at)
+      const list = db.transfers.filter((t) => q.incomplete === '1' ? t.incomplete : q.pending === '1' ? (t.seven_pending && !t.seven_done_at)
         : (!q.month || t.transfer_date.slice(0, 7) === q.month) && (!q.direction || t.direction === q.direction))
         .sort((a, b) => b.transfer_date.localeCompare(a.transfer_date) || b.id - a.id);
       return Promise.all(list.map(async (t) => {
@@ -216,15 +216,26 @@
         return { ...t, has_photo: !!url2, photo_url: url2, items: t.items.map((i) => ({ ...i, name: (pById(i.product_id) || {}).name })) };
       }));
     }
+    if (path === '/api/frequent') {
+      const score = new Map();
+      const add = (id, w) => { const p = pById(id); if (p && p.active) score.set(p.id, (score.get(p.id) || 0) + w); };
+      for (const t of db.transfers) if (!q.direction || t.direction === q.direction) for (const i of t.items) add(i.product_id, 3);
+      for (const m of db.movements) if (m.type === 'salida' && !m.transfer_id) add(m.product_id, 1);
+      return [...score.entries()].sort((a, b) => b[1] - a[1]).slice(0, Number(q.limit) || 12).map(([id]) => id);
+    }
     if (path === '/api/transfers/read-photo') err('La lectura automática de fotos no está disponible en la versión local.');
-    if (path === '/api/transfers' && method === 'POST') {
+    const putM = path.match(/^\/api\/transfers\/(\d+)$/);
+    if ((path === '/api/transfers' && method === 'POST') || (putM && method === 'PUT')) {
       const b = body;
+      const prev = putM ? db.transfers.find((t) => t.id === Number(putM[1])) : null;
+      if (putM && !prev) err('Hoja no encontrada');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(b.transfer_date || '')) err('La fecha de la hoja es obligatoria');
       const items = (b.items || []).filter((it) => it.product_id || txt(it.new_product_name));
-      if (!items.length) err('Agrega al menos un artículo');
+      const draft = !items.length;
+      if (draft && !b.photo && !(prev && prev.has_photo)) err('Agrega al menos un artículo, o toma la foto para completarla después');
       const dir = b.direction === 'salida' ? 'salida' : 'entrada';
       const consumptionAsSale = dir === 'entrada' && b.consumption_as_sale !== false;
-      const tid = db.nextT;
+      const tid = prev ? prev.id : db.nextT;
       const place = dir === 'entrada' ? (b.from_location ? ' de ' + b.from_location : '') : (b.to_location ? ' a ' + b.to_location : '');
       const label = `Traspaso${b.number ? ' No. ' + b.number : ''}${place}`;
       const [y, mo, d] = b.transfer_date.split('-').map(Number);
@@ -260,14 +271,19 @@
       if (b.photo) {
         if (!/^data:image\/(jpeg|png|webp);base64,/.test(b.photo)) err('Formato de foto no válido');
         await idbPut('photos', tid, await dataUrlToBlob(b.photo));
+        const oldUrl = photoUrls.get(tid); if (oldUrl) URL.revokeObjectURL(oldUrl); photoUrls.delete(tid);
       }
-      db.nextT++;
+      if (prev) {
+        db.movements = db.movements.filter((x) => x.transfer_id !== tid);
+        db.transfers = db.transfers.filter((t) => t.id !== tid);
+      } else db.nextT++;
       db.nextP += newProducts.length;
       db.products.push(...newProducts);
       for (const mv of newMovs) db.movements.push({ id: db.nextM++, ...mv });
       db.transfers.push({ id: tid, direction: dir, number: txt(b.number), from_location: txt(b.from_location), to_location: txt(b.to_location),
-        transfer_date: b.transfer_date, note: txt(b.note), consumption_as_sale: consumptionAsSale, has_photo: !!b.photo, items: tItems, created_at: new Date().toISOString(),
-        seven_pending: !!b.seven_pending, seven_done_at: null });
+        transfer_date: b.transfer_date, note: txt(b.note), consumption_as_sale: consumptionAsSale, has_photo: !!b.photo || !!(prev && prev.has_photo), items: tItems,
+        created_at: prev ? prev.created_at : new Date().toISOString(), incomplete: draft,
+        seven_pending: !!b.seven_pending, seven_done_at: b.seven_pending && prev ? prev.seven_done_at || null : null });
       await save();
       return { id: tid };
     }

@@ -47,3 +47,11 @@ Al guardar una hoja o comanda puedes marcar **Pendiente de hacer en SEVEN**. Las
 En **Registrar → Importar ventas de SEVEN** se sube el archivo `.ndr` del reporte "Ventas por cantidad" (uno o varios días). La app lo lee en el celular, empareja cada línea por código o por nombre (las "1/2 PCN" cuentan como media porción), muestra una vista previa y descuenta las ventas en la fecha final del reporte. Las elecciones quedan recordadas por código. Si se vuelve a importar el mismo punto y fechas, reemplaza la importación anterior. Las ventas que ya estaban registradas a mano en esas fechas solo se borran si se marca la casilla. Por ahora solo en la versión local (docs/).
 
 Los archivos subidos quedan guardados en **Registrar → Ventas diarias de SEVEN**, ordenados por día y agrupados por mes. Cada uno se puede ver, descargar o quitar (sus ventas vuelven al inventario). Si se sube el mismo día otra vez, queda solo la versión más reciente. Los archivos entran en el respaldo.
+
+## Traspasos ágiles
+
+- En Inicio, **Recibir** y **Entregar** abren la hoja con la fecha de hoy y tu punto ya puestos (se recuerda el último que usaste; por defecto Tennis).
+- **Foto primero:** si guardas la hoja solo con la foto, queda en "Hojas por completar" en Inicio y la llenas después. Cualquier hoja se puede editar desde su hoja preliminar.
+- **Toca para sumar:** los productos que más traspasas aparecen como botones grandes; cada toque suma 1 y el botón − resta.
+
+Edición de hojas y productos frecuentes: solo en la versión local (docs/).
