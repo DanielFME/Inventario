@@ -295,32 +295,97 @@ $$('#trFilter button').forEach((b) => b.addEventListener('click', () => {
   loadTransfers();
 }));
 
+const trById = new Map();
+const trDate = (t, opts = { weekday: 'short', day: 'numeric', month: 'short' }) => new Date(t.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', opts);
+// El punto de venta de una hoja es "el otro lado": a dónde salió o de dónde llegó
+const trPlace = (t) => (t.direction === 'salida' ? t.to_location : t.from_location) || 'Sin punto';
+const net = (i) => (Number(i.delivered) || 0) - (Number(i.returned) || 0);
+function sevenTag(t) {
+  if (!t.seven_pending) return '';
+  return t.seven_done_at ? '<span class="tag seven-ok">SEVEN ✓</span>' : '<span class="tag seven-pend">Pendiente SEVEN</span>';
+}
+
+// Hojas agrupadas por punto de venta, con lo que se ha traspasado en total
 function transferCards(list, withDelete = true) {
   if (!list.length) return '<p class="empty">No hay hojas registradas en este mes.</p>';
-  return list.map((t) => {
-    const date = new Date(t.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
-    const img = t.has_photo ? `<img src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" data-photo="${t.id}" alt="Foto hoja ${esc(t.number)}" loading="lazy">` : '<div class="nophoto">Sin foto</div>';
-    const items = t.items.map((i) => `${esc(i.name)}: ${fmtNum(i.delivered)}${i.returned ? ` (dev. ${fmtNum(i.returned)})` : ''}`).join(' · ');
-    const route = [t.from_location, t.to_location].filter(Boolean).map(esc).join(' → ');
-    const seven = !t.seven_pending ? ''
-      : t.seven_done_at ? `<span class="tag seven-ok">SEVEN ✓</span><button class="small link" data-seven="${t.id}" data-done="0">Deshacer</button>`
-      : `<span class="tag seven-pend">Pendiente SEVEN</span><button class="small secondary" data-seven="${t.id}" data-done="1">Marcar hecho</button>`;
-    return `<div class="tr-card">${img}<div>
-      <div class="head"><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</strong>
-        ${withDelete ? `<button class="small link" data-del-tr="${t.id}" aria-label="Borrar hoja">✕</button>` : ''}</div>
-      <div class="meta"><span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span>
-        <span>${esc(date)}${route ? ' · ' + route : ''}</span></div>
-      ${seven ? `<div class="meta seven">${seven}</div>` : ''}
-      <div class="items">${items}</div>${t.note ? `<div class="items">${esc(t.note)}</div>` : ''}</div></div>`;
+  list.forEach((t) => trById.set(String(t.id), { ...t, withDelete }));
+  const groups = new Map();
+  for (const t of list) { const k = trPlace(t); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+  const sorted = [...groups.entries()].sort((x, y) => y[1].length - x[1].length || x[0].localeCompare(y[0], 'es'));
+  return sorted.map(([place, ts]) => {
+    const tot = { salida: new Map(), entrada: new Map() };
+    for (const t of ts) for (const i of t.items) {
+      const m = tot[t.direction === 'salida' ? 'salida' : 'entrada'];
+      m.set(i.name || '—', (m.get(i.name || '—') || 0) + net(i));
+    }
+    const line = (m) => [...m.entries()].filter(([, q]) => q).sort((x, y) => y[1] - x[1]).map(([n, q]) => `<span class="chip"><b>${fmtNum(q)}</b> ${esc(n)}</span>`).join('');
+    const pend = ts.filter((t) => t.seven_pending && !t.seven_done_at).length;
+    const sal = line(tot.salida), ent = line(tot.entrada);
+    return `<details class="tr-group" open><summary>
+        <span class="g-name">${esc(place)}</span>
+        <span class="g-meta">${ts.length} ${ts.length === 1 ? 'hoja' : 'hojas'}${pend ? ` · <span class="pend">${pend} pendiente${pend === 1 ? '' : 's'} SEVEN</span>` : ''}</span>
+      </summary>
+      <div class="g-totals">
+        ${sal ? `<div><span class="tag dir-salida">Enviado</span><div class="chips">${sal}</div></div>` : ''}
+        ${ent ? `<div><span class="tag dir-entrada">Recibido</span><div class="chips">${ent}</div></div>` : ''}
+      </div>
+      <div class="g-rows">${ts.map((t) => {
+        const items = t.items.map((i) => `${fmtNum(net(i))} ${esc(i.name)}`).join(', ');
+        return `<button type="button" class="tr-row" data-tr-open="${t.id}">
+          <span class="r-num">${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</span>
+          <span class="r-date">${esc(trDate(t))}</span>
+          <span class="r-items">${items}</span>
+          <span class="r-tags"><span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span>${sevenTag(t)}</span>
+        </button>`;
+      }).join('')}</div></details>`;
   }).join('');
 }
 
+// Hoja preliminar: el detalle de lo que se hizo
+function openTransferSheet(id) {
+  const t = trById.get(String(id));
+  if (!t) return;
+  const sal = t.direction === 'salida';
+  const cols = sal ? ['requested', 'delivered', 'returned'] : ['requested', 'delivered', 'returned', 'consumed'];
+  const heads = { requested: 'Solicitada', delivered: 'Entregada', returned: 'Devolución', consumed: 'Consumo' };
+  const sum = (k) => t.items.reduce((s, i) => s + (Number(i[k]) || 0), 0);
+  const route = [t.from_location, t.to_location].filter(Boolean).map(esc).join(' → ');
+  const seven = !t.seven_pending ? ''
+    : t.seven_done_at ? `<div class="sh-seven">${sevenTag(t)}<span>Hecho el ${esc(new Date(t.seven_done_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }))}</span><button type="button" class="small link" data-seven="${t.id}" data-done="0">Deshacer</button></div>`
+    : `<div class="sh-seven">${sevenTag(t)}<button type="button" class="small" data-seven="${t.id}" data-done="1">Marcar hecho en SEVEN</button></div>`;
+  $('#trSheetBody').innerHTML = `
+    <div class="sh-head">
+      <div><div class="sh-kicker">Traspaso de ${sal ? 'salida' : 'entrada'}</div>
+        <h2>${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</h2></div>
+      <span class="tag dir-${sal ? 'salida' : 'entrada'}">${sal ? 'Salida' : 'Entrada'}</span>
+    </div>
+    <dl class="sh-info">
+      <div><dt>Fecha</dt><dd>${esc(trDate(t, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</dd></div>
+      <div><dt>Ruta</dt><dd>${route || '—'}</dd></div>
+    </dl>
+    ${seven}
+    <div class="table-wrap"><table class="sh-table"><thead><tr><th>Artículo</th><th>Unidad</th>${cols.map((k) => `<th class="num">${heads[k]}</th>`).join('')}</tr></thead>
+      <tbody>${t.items.map((i) => `<tr><td>${esc(i.name)}</td><td>${esc(i.unit || '')}</td>${cols.map((k) => `<td class="num">${i[k] ? fmtNum(i[k]) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><td>Total</td><td></td>${cols.map((k) => `<td class="num">${fmtNum(sum(k))}</td>`).join('')}</tr></tfoot></table></div>
+    ${t.note ? `<p class="sh-note">${esc(t.note)}</p>` : ''}
+    ${t.has_photo ? `<img class="sh-photo" src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" data-photo="${t.id}" alt="Foto de la hoja">` : '<p class="empty">Sin foto.</p>'}
+    <div class="actions">${t.withDelete ? `<button type="button" class="secondary danger" data-del-tr="${t.id}">Borrar hoja</button>` : ''}<button type="button" class="secondary" id="trSheetClose">Cerrar</button></div>`;
+  $('#trSheetClose').onclick = () => $('#trSheet').close();
+  if (!$('#trSheet').open) $('#trSheet').showModal();
+}
+
 document.addEventListener('click', async (e) => {
+  const open = e.target.closest && e.target.closest('[data-tr-open]');
+  if (open) { openTransferSheet(open.dataset.trOpen); return; }
   const sv = e.target.dataset && e.target.dataset.seven;
   if (sv) {
     await api('/api/transfers/' + sv + '/seven', { method: 'POST', body: { done: e.target.dataset.done === '1' } });
     loadSeven();
+    const t = trById.get(String(sv));
+    if (t) { t.seven_pending = true; t.seven_done_at = e.target.dataset.done === '1' ? new Date().toISOString() : null; }
+    if ($('#trSheet').open) openTransferSheet(sv);
     if (!$('#tab-traspasos').classList.contains('hidden')) loadTransfers();
+    if (!$('#tab-reporte').classList.contains('hidden')) loadReport();
     return;
   }
   const ph = e.target.dataset && e.target.dataset.photo;
@@ -329,18 +394,21 @@ document.addEventListener('click', async (e) => {
   if (!del) return;
   if (!confirm('¿Borrar esta hoja? También se borran sus movimientos del inventario.')) return;
   await api('/api/transfers/' + del, { method: 'DELETE' });
+  if ($('#trSheet').open) $('#trSheet').close();
   await loadProducts();
   loadTransfers();
+  loadSeven();
 });
 
 // Traspasos que faltan por hacer en SEVEN (todos los meses), en Inicio
 async function loadSeven() {
   const list = await api('/api/transfers?pending=1');
   $('#sevenCard').classList.toggle('hidden', !list.length);
+  list.forEach((t) => trById.set(String(t.id), { ...t, withDelete: true }));
   $('#sevenList').innerHTML = list.length ? `<div class="list">${list.slice().reverse().map((t) => {
     const date = new Date(t.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
     const items = t.items.map((i) => `${fmtNum(i.delivered)} ${esc(i.name)}`).join(', ');
-    return `<div class="seven-row"><div><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</strong>
+    return `<div class="seven-row"><div class="seven-open" data-tr-open="${t.id}"><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</strong>
       <span class="muted"> · ${esc(date)}${t.to_location ? ' · ' + esc(t.to_location) : ''}</span><div class="muted">${items}</div></div>
       <button class="small secondary" data-seven="${t.id}" data-done="1">Hecho</button></div>`;
   }).join('')}</div>` : '';
