@@ -1,0 +1,301 @@
+// =====================================================================
+// API local: todo se guarda en este dispositivo (IndexedDB), sin servidor.
+// Responde a las mismas rutas /api/... que usaría el servidor, así la
+// interfaz (app.js) funciona igual.
+// =====================================================================
+(function () {
+  const DB_NAME = 'inventario';
+  const pad = (n) => String(n).padStart(2, '0');
+  const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const timeStr = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const emptyState = () => ({ products: [], movements: [], transfers: [], nextP: 1, nextM: 1, nextT: 1 });
+
+  // ---------- IndexedDB ----------
+  let idb;
+  function openDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('state');
+        req.result.createObjectStore('photos');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  function tx(store, mode, fn) {
+    return new Promise((resolve, reject) => {
+      const t = idb.transaction(store, mode);
+      const r = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(r && r.result);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+  }
+  const idbGet = (store, key) => tx(store, 'readonly', (s) => s.get(key));
+  const idbPut = (store, key, val) => tx(store, 'readwrite', (s) => s.put(val, key));
+  const idbDel = (store, key) => tx(store, 'readwrite', (s) => s.delete(key));
+  const idbKeys = (store) => tx(store, 'readonly', (s) => s.getAllKeys());
+  const idbClear = (store) => tx(store, 'readwrite', (s) => s.clear());
+
+  let db = emptyState();
+  const ready = (async () => {
+    idb = await openDb();
+    db = (await idbGet('state', 'db')) || emptyState();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  })();
+  const save = () => idbPut('state', 'db', db);
+
+  // Fotos: se guardan como Blob; para mostrarlas se crea una URL local
+  const photoUrls = new Map();
+  async function photoUrl(id) {
+    if (photoUrls.has(id)) return photoUrls.get(id);
+    const blob = await idbGet('photos', id);
+    const url = blob ? URL.createObjectURL(blob) : null;
+    photoUrls.set(id, url);
+    return url;
+  }
+  const dataUrlToBlob = (dataUrl) => fetchOriginal(dataUrl).then((r) => r.blob());
+  const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = () => reject(fr.error);
+    fr.readAsDataURL(blob);
+  });
+
+  // ---------- Lógica ----------
+  const signed = (m) => (m.type === 'salida' ? -m.quantity : m.quantity);
+  const stockOf = (pid) => db.movements.reduce((s, m) => (m.product_id === pid ? s + signed(m) : s), 0);
+  const pById = (id) => db.products.find((p) => p.id === Number(id));
+  const view = (m) => {
+    const p = pById(m.product_id) || { name: '?', unit: '' }, d = new Date(m.occurred_at);
+    return { ...m, product_name: p.name, unit: p.unit, local_time: `${dayStr(d)} ${timeStr(d)}`, day: dayStr(d), time: timeStr(d) };
+  };
+  const err = (msg, status = 400) => { const e = new Error(msg); e.status = status; throw e; };
+  const n = (v, def = 0) => (v === undefined || v === null || v === '' ? def : Number(v));
+  const txt = (v) => String(v ?? '').trim() || null;
+
+  function productFields(b, id) {
+    const name = txt(b.name); if (!name) err('El nombre es obligatorio');
+    const sku = txt(b.sku);
+    if (sku && db.products.some((p) => p.active && p.sku && p.sku.toLowerCase() === sku.toLowerCase() && p.id !== id)) err('Ya existe un producto con ese código');
+    return { sku, name, category: txt(b.category), unit: txt(b.unit) || 'und', cost_price: n(b.cost_price), sale_price: n(b.sale_price), min_stock: n(b.min_stock) };
+  }
+
+  function report(month) {
+    const ms = db.movements.map(view).filter((m) => m.day.slice(0, 7) === month).sort((a, b) => a.occurred_at.localeCompare(b.occurred_at) || a.id - b.id);
+    const days = new Map(), totals = { entradas: 0, salidas: 0, ajustes: 0, compras_valor: 0, ventas_valor: 0, movimientos: ms.length };
+    for (const m of ms) {
+      if (!days.has(m.day)) days.set(m.day, { day: m.day, movements: [], entradas: 0, salidas: 0, ajustes: 0, compras_valor: 0, ventas_valor: 0 });
+      const d = days.get(m.day), v = m.quantity * (m.unit_price || 0);
+      d.movements.push(m);
+      if (m.type === 'entrada') { d.entradas += m.quantity; d.compras_valor += v; totals.entradas += m.quantity; totals.compras_valor += v; }
+      if (m.type === 'salida') { d.salidas += m.quantity; d.ventas_valor += v; totals.salidas += m.quantity; totals.ventas_valor += v; }
+      if (m.type === 'ajuste') { d.ajustes += m.quantity; totals.ajustes += m.quantity; }
+    }
+    const rows = new Map();
+    for (const m of db.movements) {
+      const mm = dayStr(new Date(m.occurred_at)).slice(0, 7);
+      if (mm > month) continue;
+      const p = pById(m.product_id); if (!p) continue;
+      if (!rows.has(p.id)) rows.set(p.id, { id: p.id, name: p.name, unit: p.unit, inicial: 0, entradas: 0, salidas: 0, ajustes: 0 });
+      const r = rows.get(p.id);
+      if (mm < month) r.inicial += signed(m);
+      else r[m.type === 'entrada' ? 'entradas' : m.type === 'salida' ? 'salidas' : 'ajustes'] += m.quantity;
+    }
+    const products = [...rows.values()].map((r) => ({ ...r, final: r.inicial + r.entradas - r.salidas + r.ajustes }))
+      .filter((p) => p.inicial || p.entradas || p.salidas || p.ajustes).sort((a, b) => a.name.localeCompare(b.name));
+    return { month, totals, days: [...days.values()], products };
+  }
+
+  function reportCsv(month) {
+    const rep = report(month);
+    const esc = (v) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const lines = ['Fecha;Hora;Producto;Tipo;Cantidad;Unidad;Precio unitario;Valor;Nota'];
+    for (const d of rep.days) for (const m of d.movements) {
+      lines.push([m.day, m.time, m.product_name, m.type, m.quantity, m.unit, m.unit_price ?? '', m.unit_price ? m.quantity * m.unit_price : '', m.note].map(esc).join(';'));
+    }
+    lines.push('', 'Resumen por producto;Inicial;Entradas;Salidas;Ajustes;Final');
+    for (const p of rep.products) lines.push([p.name, p.inicial, p.entradas, p.salidas, p.ajustes, p.final].map(esc).join(';'));
+    return '﻿' + lines.join('\r\n');
+  }
+
+  async function handle(method, url, body) {
+    await ready;
+    const u = new URL(url, location.href), path = u.pathname.replace(/^.*?(\/api\/)/, '/api/'), q = Object.fromEntries(u.searchParams);
+    let m;
+    if (path === '/api/me') return { ok: true, local: true, photoReading: false };
+
+    // Productos
+    if (path === '/api/products' && method === 'GET')
+      return db.products.filter((p) => p.active).map((p) => ({ ...p, stock: stockOf(p.id) })).sort((a, b) => a.name.localeCompare(b.name));
+    if (path === '/api/products' && method === 'POST') {
+      const p = { id: db.nextP++, ...productFields(body), active: true, created_at: new Date().toISOString() };
+      db.products.push(p);
+      if (n(body.initial_stock) > 0) db.movements.push({ id: db.nextM++, product_id: p.id, type: 'entrada', quantity: n(body.initial_stock), unit_price: p.cost_price, note: 'Inventario inicial', occurred_at: new Date().toISOString() });
+      await save(); return p;
+    }
+    if ((m = path.match(/^\/api\/products\/(\d+)$/))) {
+      const p = pById(m[1]); if (!p) err('Producto no encontrado', 404);
+      if (method === 'PUT') { Object.assign(p, productFields(body, p.id)); await save(); return p; }
+      if (method === 'DELETE') { p.active = false; await save(); return { ok: true }; }
+    }
+
+    // Movimientos
+    if (path === '/api/movements' && method === 'GET') {
+      let rows = db.movements.map(view);
+      if (q.from) rows = rows.filter((r) => r.day >= q.from);
+      if (q.to) rows = rows.filter((r) => r.day <= q.to);
+      if (q.product_id) rows = rows.filter((r) => r.product_id === Number(q.product_id));
+      return rows.sort((a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id - a.id).slice(0, Math.min(Number(q.limit) || 200, 2000));
+    }
+    if (path === '/api/movements' && method === 'POST') {
+      const b = body, p = pById(b.product_id); if (!p) err('Producto no encontrado');
+      if (!['entrada', 'salida', 'ajuste'].includes(b.type)) err('Tipo de movimiento inválido');
+      const qty = n(b.quantity, NaN);
+      if (!Number.isFinite(qty) || qty === 0) err('La cantidad debe ser distinta de cero');
+      if (b.type !== 'ajuste' && qty < 0) err('La cantidad debe ser positiva');
+      const st = stockOf(p.id);
+      if (b.type === 'salida' && qty > st && !b.force) err(`Stock insuficiente: hay ${st} ${p.unit}`);
+      const price = b.unit_price === '' || b.unit_price == null ? (b.type === 'salida' ? p.sale_price : b.type === 'entrada' ? p.cost_price : null) : n(b.unit_price);
+      const occurred = b.occurred_at ? new Date(b.occurred_at) : new Date();
+      if (isNaN(occurred)) err('Fecha inválida');
+      const mv = { id: db.nextM++, product_id: p.id, type: b.type, quantity: qty, unit_price: price, note: txt(b.note), occurred_at: occurred.toISOString() };
+      db.movements.push(mv); await save(); return mv;
+    }
+    if ((m = path.match(/^\/api\/movements\/(\d+)$/)) && method === 'DELETE') {
+      db.movements = db.movements.filter((x) => x.id !== Number(m[1])); await save(); return { ok: true };
+    }
+
+    // Reporte
+    if (path === '/api/report') { if (!/^\d{4}-\d{2}$/.test(q.month || '')) err('Mes inválido'); return report(q.month); }
+
+    // Traspasos
+    if (path === '/api/transfers' && method === 'GET') {
+      const list = db.transfers.filter((t) => (!q.month || t.transfer_date.slice(0, 7) === q.month) && (!q.direction || t.direction === q.direction))
+        .sort((a, b) => b.transfer_date.localeCompare(a.transfer_date) || b.id - a.id);
+      return Promise.all(list.map(async (t) => {
+        const url2 = t.has_photo ? await photoUrl(t.id) : null;
+        return { ...t, has_photo: !!url2, photo_url: url2, items: t.items.map((i) => ({ ...i, name: (pById(i.product_id) || {}).name })) };
+      }));
+    }
+    if (path === '/api/transfers/read-photo') err('La lectura automática de fotos no está disponible en la versión local.');
+    if (path === '/api/transfers' && method === 'POST') {
+      const b = body;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.transfer_date || '')) err('La fecha de la hoja es obligatoria');
+      const items = (b.items || []).filter((it) => it.product_id || txt(it.new_product_name));
+      if (!items.length) err('Agrega al menos un artículo');
+      const dir = b.direction === 'salida' ? 'salida' : 'entrada';
+      const consumptionAsSale = dir === 'entrada' && b.consumption_as_sale !== false;
+      const tid = db.nextT;
+      const place = dir === 'entrada' ? (b.from_location ? ' de ' + b.from_location : '') : (b.to_location ? ' a ' + b.to_location : '');
+      const label = `Traspaso${b.number ? ' No. ' + b.number : ''}${place}`;
+      const [y, mo, d] = b.transfer_date.split('-').map(Number);
+      const ts = b.transfer_date === dayStr(new Date()) ? new Date() : new Date(y, mo - 1, d, 12, 0);
+      // Validar todo antes de cambiar nada
+      for (const it of items) {
+        if (['requested', 'delivered', 'returned', 'consumed'].some((k) => !Number.isFinite(n(it[k])) || n(it[k]) < 0)) err('Las cantidades deben ser números positivos');
+      }
+      const newProducts = [], newMovs = [], tItems = [];
+      for (const it of items) {
+        const code = txt(it.code);
+        let p = it.product_id ? pById(it.product_id)
+          : (code && db.products.concat(newProducts).find((x) => x.sku && x.sku.toLowerCase() === code.toLowerCase()))
+            || db.products.concat(newProducts).find((x) => x.active && x.name.toLowerCase() === txt(it.new_product_name).toLowerCase());
+        if (!p && it.product_id) err('Producto no encontrado');
+        if (!p) {
+          p = { id: db.nextP + newProducts.length, sku: code, name: txt(it.new_product_name), category: dir === 'entrada' ? txt(b.from_location) : null,
+            unit: txt(it.unit) || 'und', cost_price: 0, sale_price: 0, min_stock: 0, active: true, created_at: new Date().toISOString() };
+          newProducts.push(p);
+        }
+        const v = (k) => n(it[k]);
+        tItems.push({ product_id: p.id, code: code || p.sku, unit: txt(it.unit) || p.unit, requested: v('requested'), delivered: v('delivered'), returned: v('returned'), consumed: v('consumed') });
+        const mv = (type, qty, price, note) => newMovs.push({ product_id: p.id, type, quantity: qty, unit_price: price, note, occurred_at: ts.toISOString(), transfer_id: tid });
+        if (dir === 'entrada') {
+          if (v('delivered') > 0) mv('entrada', v('delivered'), p.cost_price, label);
+          if (v('returned') > 0) mv('salida', v('returned'), null, 'Devolución · ' + label);
+          if (consumptionAsSale && v('consumed') > 0) mv('salida', v('consumed'), p.sale_price, 'Consumo · ' + label);
+        } else {
+          if (v('delivered') > 0) mv('salida', v('delivered'), null, label);
+          if (v('returned') > 0) mv('entrada', v('returned'), null, 'Devolución · ' + label);
+        }
+      }
+      if (b.photo) {
+        if (!/^data:image\/(jpeg|png|webp);base64,/.test(b.photo)) err('Formato de foto no válido');
+        await idbPut('photos', tid, await dataUrlToBlob(b.photo));
+      }
+      db.nextT++;
+      db.nextP += newProducts.length;
+      db.products.push(...newProducts);
+      for (const mv of newMovs) db.movements.push({ id: db.nextM++, ...mv });
+      db.transfers.push({ id: tid, direction: dir, number: txt(b.number), from_location: txt(b.from_location), to_location: txt(b.to_location),
+        transfer_date: b.transfer_date, note: txt(b.note), consumption_as_sale: consumptionAsSale, has_photo: !!b.photo, items: tItems, created_at: new Date().toISOString() });
+      await save();
+      return { id: tid };
+    }
+    if ((m = path.match(/^\/api\/transfers\/(\d+)$/)) && method === 'DELETE') {
+      const tid = Number(m[1]);
+      db.transfers = db.transfers.filter((t) => t.id !== tid);
+      db.movements = db.movements.filter((x) => x.transfer_id !== tid);
+      await save();
+      await idbDel('photos', tid);
+      const old = photoUrls.get(tid); if (old) URL.revokeObjectURL(old); photoUrls.delete(tid);
+      return { ok: true };
+    }
+    err('No encontrado', 404);
+  }
+
+  const fetchOriginal = window.fetch.bind(window);
+  window.fetch = async (url, opts = {}) => {
+    const s = String(url);
+    if (!/\/api\//.test(s) || s.startsWith('data:')) return fetchOriginal(url, opts);
+    const method = (opts.method || 'GET').toUpperCase();
+    try {
+      const data = await handle(method, s, opts.body ? JSON.parse(opts.body) : {});
+      return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    } catch (e) {
+      console.error(e);
+      return new Response(JSON.stringify({ error: e.status ? e.message : 'Error guardando los datos: ' + e.message }), { status: e.status || 500, headers: { 'Content-Type': 'application/json' } });
+    }
+  };
+
+  // ---------- Archivos: CSV, respaldo y restauración ----------
+  function download(name, blob) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 1000);
+  }
+
+  window.localStore = {
+    async downloadCsv(month) {
+      await ready;
+      download(`inventario-${month}.csv`, new Blob([reportCsv(month)], { type: 'text/csv;charset=utf-8' }));
+    },
+    async backup() {
+      await ready;
+      const photos = {};
+      for (const k of await idbKeys('photos')) photos[k] = await blobToDataUrl(await idbGet('photos', k));
+      const data = { app: 'inventario', version: 1, exported_at: new Date().toISOString(), state: db, photos };
+      const stamp = dayStr(new Date()) + '-' + timeStr(new Date()).replace(':', '');
+      download(`respaldo-inventario-${stamp}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }));
+      localStorage.setItem('inventario-last-backup', new Date().toISOString());
+    },
+    async restore(file) {
+      await ready;
+      const data = JSON.parse(await file.text());
+      if (data.app !== 'inventario' || !data.state || !Array.isArray(data.state.products)) throw new Error('Ese archivo no es un respaldo de esta app');
+      await idbClear('photos');
+      for (const [k, v] of Object.entries(data.photos || {})) await idbPut('photos', Number(k), await dataUrlToBlob(v));
+      db = { ...emptyState(), ...data.state };
+      await save();
+      photoUrls.clear();
+      return { products: db.products.length, movements: db.movements.length, transfers: db.transfers.length };
+    },
+    lastBackup() {
+      try { return localStorage.getItem('inventario-last-backup'); } catch { return null; }
+    },
+  };
+})();

@@ -1,5 +1,9 @@
 # Inventario
 
+> **Versión que se usa: la local (`docs/`).** Corre completa en el celular: los datos y las fotos se guardan en el dispositivo (IndexedDB), no necesita servidor ni contraseña y funciona sin internet. Se publica gratis con GitHub Pages desde la carpeta `docs/`. Desde **Inicio → Respaldo** se descarga un archivo con todo (incluidas las fotos) y se restaura en otro celular.
+>
+> La carpeta `docs/` se genera desde `public/` con `scripts/build_docs.py` (la interfaz es la misma; `docs/local-api.js` reemplaza al servidor). El servidor Node (`server.js`) queda como opción por si algún día se quiere usar en varios dispositivos.
+
 App web para llevar el inventario de un punto de venta y ver, al final de cada mes, todos los movimientos día a día.
 
 ## Qué hace
