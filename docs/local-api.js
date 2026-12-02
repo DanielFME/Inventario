@@ -8,7 +8,7 @@
   const pad = (n) => String(n).padStart(2, '0');
   const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const timeStr = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const emptyState = () => ({ products: [], movements: [], transfers: [], nextP: 1, nextM: 1, nextT: 1 });
+  const emptyState = () => ({ products: [], movements: [], transfers: [], closings: [], nextP: 1, nextM: 1, nextT: 1, nextC: 1 });
 
   // ---------- IndexedDB ----------
   let idb;
@@ -242,6 +242,71 @@
       const old = photoUrls.get(tid); if (old) URL.revokeObjectURL(old); photoUrls.delete(tid);
       return { ok: true };
     }
+
+    // Cierre del día
+    if (path === '/api/closing-data') {
+      const date = q.date;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) err('Fecha inválida');
+      const dayOf = (m) => dayStr(new Date(m.occurred_at));
+      const closing = (db.closings || []).find((c) => c.date === date) || null;
+      // Lo que debería haber al final del día, sin contar el ajuste de un cierre ya guardado ese día
+      const stockAt = (pid) => db.movements.reduce((s, m) => (m.product_id === pid && dayOf(m) <= date && !(closing && m.closing_id === closing.id) ? s + signed(m) : s), 0);
+      const todays = db.movements.filter((m) => dayOf(m) === date);
+      const sales = new Map();
+      for (const m of todays) {
+        // Ventas: salidas registradas a mano y el "Consumo" de las hojas de traspaso
+        if (m.type !== 'salida' || m.closing_id) continue;
+        if (m.transfer_id && !/^Consumo/.test(m.note || '')) continue;
+        const p = pById(m.product_id); if (!p) continue;
+        const price = m.unit_price || p.sale_price || 0; // si se vendió sin precio, usa el precio actual del producto
+        const k = p.id + ':' + price;
+        if (!sales.has(k)) sales.set(k, { product_id: p.id, name: p.name, unit: p.unit, quantity: 0, unit_price: price, total: 0 });
+        const r = sales.get(k); r.quantity += m.quantity; r.total += m.quantity * price;
+      }
+      const moved = new Set(todays.map((m) => m.product_id));
+      const counts = db.products.filter((p) => p.active)
+        .map((p) => ({ product_id: p.id, name: p.name, sku: p.sku, unit: p.unit, sale_price: p.sale_price, expected: stockAt(p.id), moved_today: moved.has(p.id) }))
+        .filter((r) => r.expected !== 0 || r.moved_today)
+        .sort((a, b) => (b.moved_today - a.moved_today) || a.name.localeCompare(b.name));
+      return { date, sales: [...sales.values()].sort((a, b) => a.name.localeCompare(b.name)), counts, closing };
+    }
+    if (path === '/api/closings' && method === 'GET') {
+      return (db.closings || []).filter((c) => !q.month || c.date.slice(0, 7) === q.month).sort((a, b) => b.date.localeCompare(a.date));
+    }
+    if (path === '/api/closings' && method === 'POST') {
+      const b = body;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) err('Fecha inválida');
+      db.closings = db.closings || [];
+      const old = db.closings.find((c) => c.date === b.date);
+      if (!db.nextC) db.nextC = 1;
+      const id = old ? old.id : db.nextC++;
+      const counts = (b.counts || []).filter((c) => c.counted !== '' && c.counted != null)
+        .map((c) => ({ product_id: Number(c.product_id), name: (pById(c.product_id) || {}).name, expected: n(c.expected), counted: n(c.counted), price: n(c.price) }));
+      if (counts.some((c) => !Number.isFinite(c.counted) || c.counted < 0)) err('Las cantidades contadas deben ser números positivos');
+      // Reemplaza los ajustes de un cierre anterior del mismo día
+      db.movements = db.movements.filter((m) => m.closing_id !== id);
+      const [y, mo, d] = b.date.split('-').map(Number);
+      const ts = b.date === dayStr(new Date()) ? new Date() : new Date(y, mo - 1, d, 23, 59);
+      if (b.adjust) {
+        for (const c of counts) {
+          const diff = c.counted - c.expected;
+          if (diff !== 0) db.movements.push({ id: db.nextM++, product_id: c.product_id, type: 'ajuste', quantity: diff, unit_price: null,
+            note: `Cierre del día ${b.date}: ${diff < 0 ? 'faltante' : 'sobrante'}`, occurred_at: ts.toISOString(), closing_id: id });
+        }
+      }
+      const rec = { id, date: b.date, base: n(b.base), cash: n(b.cash), other: n(b.other), sales_total: n(b.sales_total),
+        missing_value: n(b.missing_value), expected_money: n(b.expected_money), difference: n(b.difference), adjusted: !!b.adjust,
+        counts, note: txt(b.note), saved_at: new Date().toISOString() };
+      db.closings = db.closings.filter((c) => c.date !== b.date).concat(rec);
+      await save();
+      return rec;
+    }
+    if ((m = path.match(/^\/api\/closings\/(\d+)$/)) && method === 'DELETE') {
+      const id = Number(m[1]);
+      db.closings = (db.closings || []).filter((c) => c.id !== id);
+      db.movements = db.movements.filter((x) => x.closing_id !== id);
+      await save(); return { ok: true };
+    }
     err('No encontrado', 404);
   }
 
@@ -292,7 +357,7 @@
       db = { ...emptyState(), ...data.state };
       await save();
       photoUrls.clear();
-      return { products: db.products.length, movements: db.movements.length, transfers: db.transfers.length };
+      return { products: db.products.length, movements: db.movements.length, transfers: db.transfers.length, closings: (db.closings || []).length };
     },
     lastBackup() {
       try { return localStorage.getItem('inventario-last-backup'); } catch { return null; }

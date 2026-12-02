@@ -70,3 +70,12 @@ label.check { flex-direction:row; align-items:center; gap:8px; color:var(--text)
 .tag.dir-entrada { background:#dcfce7; color:var(--in); } .tag.dir-salida { background:#fee2e2; color:var(--out); }
 .tr-items td:first-child { min-width:90px; } .tr-items td:nth-child(2) { min-width:180px; } .tr-items td:nth-child(3) input { min-width:56px; }
 #trForm.dir-salida .tr-items th:nth-child(7), #trForm.dir-salida .tr-items td:nth-child(7) { display:none; }
+
+.money-sum { border-top:1px solid var(--line); margin-top:4px; }
+.money-sum div { display:flex; justify-content:space-between; gap:12px; padding:6px 0; font-variant-numeric:tabular-nums; }
+.money-sum div.total { font-weight:600; border-top:1px solid var(--line); }
+.money-result { font-size:20px; font-weight:700; padding:12px 14px; border-radius:10px; margin:8px 0 4px; }
+.money-result.ok { background:#dcfce7; color:var(--in); } .money-result.bad { background:#fee2e2; color:var(--out); } .money-result.plus { background:#fef3c7; color:var(--adj); }
+.cl-count { width:90px; text-align:right; }
+td.diff-neg { color:var(--out); font-weight:600; } td.diff-pos { color:var(--adj); font-weight:600; }
+.warn { background:#fef3c7; color:#713f12; padding:8px 12px; border-radius:8px; font-size:13px; margin-top:10px; }

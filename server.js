@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { pool, migrate } = require('./db');
 const transfers = require('./transfers');
+const closings = require('./closings');
 
 const PORT = process.env.PORT || 3000;
 const TZ = process.env.APP_TZ || 'America/Bogota';
@@ -234,9 +235,10 @@ app.get('/api/report.csv', wrap(async (req, res) => {
 }));
 
 transfers.register(app, { wrap, bad, num, TZ });
+closings.register(app, { wrap, bad, num, TZ });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-migrate().then(transfers.migrateTransfers).then(() => {
+migrate().then(transfers.migrateTransfers).then(closings.migrateClosings).then(() => {
   app.listen(PORT, () => console.log(`Inventario escuchando en puerto ${PORT} (zona horaria ${TZ})`));
 }).catch((e) => { console.error('Error al iniciar la base de datos', e); process.exit(1); });

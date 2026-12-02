@@ -10,6 +10,7 @@ App web para llevar el inventario de un punto de venta y ver, al final de cada m
 - **Productos**: nombre, código, categoría, unidad, precio de costo y de venta, stock mínimo y stock inicial.
 - **Movimientos**: entradas (compras), salidas (ventas) y ajustes (pérdidas, daños, conteos). El stock se calcula solo.
 - **Traspasos**: registra cada hoja de traspaso (a mano o impresa), marcada como **Entrada** a tu punto o **Salida** de tu punto, con su foto, número, de/para, fecha y artículos (solicitada, entregada, devolución, consumo). Lo entregado entra al inventario, las devoluciones salen y, si se marca, el consumo sale como venta. Con `ANTHROPIC_API_KEY` la app puede leer la foto y prellenar los artículos.
+- **Cierre del día**: ventas del día por producto, conteo rápido (lo que debería haber contra lo contado) y cuadre de caja (base + ventas + faltantes contra efectivo y transferencias) para ver si sobró o faltó por cobrar. Puede ajustar el inventario al conteo.
 - **Inicio**: valor del inventario, ventas y compras del mes, productos con stock bajo y movimientos de hoy.
 - **Reporte mensual**: movimientos agrupados por día, totales del mes, resumen por producto (inicial, entradas, salidas, ajustes, final) y descarga en CSV para Excel.
 
