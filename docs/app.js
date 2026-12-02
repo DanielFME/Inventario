@@ -63,17 +63,19 @@ const findProduct = (label) => products.find((p) => productLabel(p) === label) |
 
 function movTable(rows, { withDelete = false, withDate = true } = {}) {
   if (!rows.length) return '<p class="empty">Sin movimientos.</p>';
-  return `<div class="table-wrap"><table><thead><tr>
-    <th>${withDate ? 'Fecha' : 'Hora'}</th><th>Producto</th><th>Tipo</th><th class="num">Cantidad</th><th class="num">Valor</th><th>Nota</th>${withDelete ? '<th></th>' : ''}
-  </tr></thead><tbody>${rows.map((m) => `<tr>
-    <td>${esc(withDate ? m.local_time : m.time)}</td>
-    <td>${esc(m.product_name)}</td>
-    <td><span class="tag ${m.type}">${TYPE_LABEL[m.type]}</span></td>
-    <td class="num">${fmtNum(m.quantity)} ${esc(m.unit)}</td>
-    <td class="num">${m.unit_price != null && m.type !== 'ajuste' ? fmtMoney(m.quantity * m.unit_price) : ''}</td>
-    <td>${esc(m.note)}</td>
-    ${withDelete ? `<td><button class="small danger" data-del-mov="${m.id}">Borrar</button></td>` : ''}
-  </tr>`).join('')}</tbody></table></div>`;
+  const when = (m) => {
+    if (!withDate) return m.time;
+    return m.day === today() ? 'Hoy ' + m.time : new Date(m.day + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) + ' · ' + m.time;
+  };
+  return `<ul class="list mov-list">${rows.map((m) => {
+    const value = m.unit_price != null && m.type !== 'ajuste' && m.unit_price > 0 ? fmtMoney(m.quantity * m.unit_price) : '';
+    return `<li>
+      <span class="dot ${m.type}" title="${TYPE_LABEL[m.type]}"></span>
+      <div class="grow"><span>${esc(m.product_name)}</span><small>${esc(when(m))}${m.note ? ' · ' + esc(m.note) : ''}</small></div>
+      <div class="right"><strong class="${m.type}">${m.type === 'salida' || m.quantity < 0 ? '−' : '+'}${fmtNum(Math.abs(m.quantity))} ${esc(m.unit)}</strong>${value ? `<small>${value}</small>` : ''}</div>
+      ${withDelete ? `<button class="small link" data-del-mov="${m.id}" aria-label="Borrar movimiento">✕</button>` : ''}
+    </li>`;
+  }).join('')}</ul>`;
 }
 
 document.addEventListener('click', async (e) => {
@@ -226,12 +228,13 @@ async function loadReport() {
   }).join('') : '<p class="empty">No hubo movimientos este mes.</p>';
 
   const cls = await api('/api/closings?month=' + month);
-  $('#reportClosings').innerHTML = cls.length ? `<div class="table-wrap"><table><thead><tr>
-    <th>Día</th><th class="num">Ventas</th><th class="num">Esperado</th><th class="num">Contado</th><th class="num">Diferencia</th><th>Nota</th>
-  </tr></thead><tbody>${cls.map((c) => `<tr><td>${esc(c.date)}</td><td class="num">${fmtMoney(c.sales_total)}</td>
-    <td class="num">${fmtMoney(c.expected_money)}</td><td class="num">${fmtMoney(c.cash + c.other)}</td>
-    <td class="num ${c.difference < 0 ? 'diff-neg' : c.difference > 0 ? 'diff-pos' : ''}">${c.difference < 0 ? 'Faltó ' : c.difference > 0 ? 'Sobró ' : ''}${fmtMoney(Math.abs(c.difference))}</td>
-    <td>${esc(c.note)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">No hay cierres guardados este mes.</p>';
+  $('#reportClosings').innerHTML = cls.length ? `<ul class="list">${cls.map((c) => {
+    const d = new Date(c.date + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+    const parts = [`${fmtNum(c.units_sold || 0)} vendidas`, `${(c.counts || []).length} contados`];
+    if (c.missing_units) parts.push(`<span class="neg">faltan ${fmtNum(c.missing_units)}</span>`);
+    if (c.extra_units) parts.push(`<span class="pos">sobran ${fmtNum(c.extra_units)}</span>`);
+    return `<li><div class="grow"><span>${esc(d)}</span>${c.note ? `<small>${esc(c.note)}</small>` : ''}</div><small>${parts.join(' · ')}</small></li>`;
+  }).join('')}</ul>` : '<p class="empty">No hay cierres guardados este mes.</p>';
   const trs = await api('/api/transfers?month=' + month);
   $('#reportTransfers').innerHTML = transferCards(trs, false);
 
@@ -271,10 +274,12 @@ function transferCards(list, withDelete = true) {
     const date = new Date(t.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
     const img = t.has_photo ? `<img src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" data-photo="${t.id}" alt="Foto hoja ${esc(t.number)}" loading="lazy">` : '<div class="nophoto">Sin foto</div>';
     const items = t.items.map((i) => `${esc(i.name)}: ${fmtNum(i.delivered)}${i.returned ? ` (dev. ${fmtNum(i.returned)})` : ''}`).join(' · ');
+    const route = [t.from_location, t.to_location].filter(Boolean).map(esc).join(' → ');
     return `<div class="tr-card">${img}<div>
-      <div class="head"><span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'} · ${esc(date)}</strong>
-        <span class="chip">${esc(t.from_location || '')}${t.to_location ? ' → ' + esc(t.to_location) : ''}</span>
-        ${withDelete ? `<button class="small danger" data-del-tr="${t.id}">Borrar</button>` : ''}</div>
+      <div class="head"><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</strong>
+        ${withDelete ? `<button class="small link" data-del-tr="${t.id}" aria-label="Borrar hoja">✕</button>` : ''}</div>
+      <div class="meta"><span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span>
+        <span>${esc(date)}${route ? ' · ' + route : ''}</span></div>
       <div class="items">${items}</div>${t.note ? `<div class="items">${esc(t.note)}</div>` : ''}</div></div>`;
   }).join('');
 }
@@ -408,7 +413,7 @@ $('#trForm').addEventListener('submit', async (e) => {
   } catch (err) { $('#trError').textContent = err.message; }
 });
 
-// ---------- Cierre del día ----------
+// ---------- Cierre del día (solo inventario) ----------
 let clData = null;
 
 async function loadClosing() {
@@ -419,96 +424,67 @@ async function loadClosing() {
   const saved = clData.closing;
   const savedCount = new Map(saved ? saved.counts.map((c) => [c.product_id, c.counted]) : []);
   $('#clSavedInfo').textContent = saved
-    ? `Ya guardaste el cierre de este día (${new Date(saved.saved_at).toLocaleTimeString('es-CO', { timeStyle: 'short' })}). Si lo guardas otra vez, se reemplaza.`
+    ? `Guardado a las ${new Date(saved.saved_at).toLocaleTimeString('es-CO', { timeStyle: 'short' })}. Si lo guardas otra vez, se reemplaza.`
     : '';
-  $('#clBase').value = saved ? saved.base || '' : (localStorage.getItem('inventario-base') || '');
-  $('#clCash').value = saved ? saved.cash || '' : '';
-  $('#clOther').value = saved ? saved.other || '' : '';
   $('#clNote').value = saved ? saved.note || '' : '';
   $('#clAdjust').checked = saved ? saved.adjusted : true;
 
   const s = clData.sales;
-  const noPrice = s.filter((r) => !r.unit_price).map((r) => r.name);
-  $('#clSales').innerHTML = s.length ? `<div class="table-wrap"><table><thead><tr>
-      <th>Producto</th><th class="num">Cantidad</th><th class="num">Precio</th><th class="num">Total</th></tr></thead>
-    <tbody>${s.map((r) => `<tr><td>${esc(r.name)}</td><td class="num">${fmtNum(r.quantity)} ${esc(r.unit)}</td>
-      <td class="num">${r.unit_price ? fmtMoney(r.unit_price) : '—'}</td><td class="num">${fmtMoney(r.total)}</td></tr>`).join('')}
-    <tr><td><strong>Total</strong></td><td class="num"><strong>${fmtNum(s.reduce((a, r) => a + r.quantity, 0))}</strong></td><td></td>
-      <td class="num"><strong>${fmtMoney(s.reduce((a, r) => a + r.total, 0))}</strong></td></tr></tbody></table></div>
-    ${noPrice.length ? `<p class="warn">Sin precio de venta: ${esc(noPrice.join(', '))}. Ponles precio en Productos para que el total en dinero salga completo.</p>` : ''}`
+  $('#clSales').innerHTML = s.length ? `<ul class="list">${s.map((r) => `<li><span>${esc(r.name)}</span><strong>${fmtNum(r.quantity)} ${esc(r.unit)}</strong></li>`).join('')}</ul>`
     : '<p class="empty">No hay ventas registradas este día.</p>';
 
-  $('#clCounts').innerHTML = clData.counts.length ? `<div class="table-wrap"><table><thead><tr>
-      <th>Producto</th><th class="num">Debería haber</th><th class="num">Conté</th><th class="num">Diferencia</th></tr></thead>
-    <tbody>${clData.counts.map((c) => `<tr data-pid="${c.product_id}" data-name="${esc((c.name + ' ' + (c.sku || '')).toLowerCase())}">
-      <td>${esc(c.name)}</td><td class="num">${fmtNum(c.expected)} ${esc(c.unit)}</td>
-      <td class="num"><input type="number" step="any" min="0" inputmode="decimal" class="cl-count" value="${esc(savedCount.get(c.product_id) ?? '')}"></td>
-      <td class="num cl-diff"></td></tr>`).join('')}</tbody></table></div>`
+  $('#clCounts').innerHTML = clData.counts.length ? `<ul class="list count-list">${clData.counts.map((c) => `
+    <li data-pid="${c.product_id}" data-name="${esc((c.name + ' ' + (c.sku || '')).toLowerCase())}">
+      <div class="grow"><span>${esc(c.name)}</span><small>Debería haber ${fmtNum(c.expected)} ${esc(c.unit)}</small></div>
+      <span class="cl-diff"></span>
+      <input type="number" step="any" min="0" inputmode="decimal" class="cl-count" placeholder="—" aria-label="Conté de ${esc(c.name)}" value="${esc(savedCount.get(c.product_id) ?? '')}">
+    </li>`).join('')}</ul>`
     : '<p class="empty">No hay productos con existencias.</p>';
   $$('#clCounts .cl-count').forEach((i) => i.addEventListener('input', updateClosing));
   updateClosing();
 }
 
 function closingNumbers() {
-  const salesTotal = clData.sales.reduce((a, r) => a + r.total, 0);
   const counts = [];
-  let missingValue = 0, missingUnits = 0, extraUnits = 0;
-  for (const tr of $$('#clCounts tr[data-pid]')) {
-    const c = clData.counts.find((x) => String(x.product_id) === tr.dataset.pid);
-    const v = tr.querySelector('.cl-count').value;
-    const cell = tr.querySelector('.cl-diff');
-    cell.className = 'num cl-diff';
+  let missingUnits = 0, extraUnits = 0, okCount = 0;
+  for (const li of $$('#clCounts li[data-pid]')) {
+    const c = clData.counts.find((x) => String(x.product_id) === li.dataset.pid);
+    const v = li.querySelector('.cl-count').value;
+    const cell = li.querySelector('.cl-diff');
+    cell.className = 'cl-diff';
     if (v === '') { cell.textContent = ''; continue; }
     const diff = Number(v) - c.expected;
-    counts.push({ product_id: c.product_id, expected: c.expected, counted: Number(v), price: c.sale_price });
-    if (diff < 0) { missingUnits += -diff; missingValue += -diff * Number(c.sale_price || 0); cell.classList.add('diff-neg'); cell.textContent = `Faltan ${fmtNum(-diff)}`; }
-    else if (diff > 0) { extraUnits += diff; cell.classList.add('diff-pos'); cell.textContent = `Sobran ${fmtNum(diff)}`; }
-    else cell.textContent = 'OK';
+    counts.push({ product_id: c.product_id, expected: c.expected, counted: Number(v) });
+    if (diff < 0) { missingUnits += -diff; cell.classList.add('neg'); cell.textContent = `Faltan ${fmtNum(-diff)}`; }
+    else if (diff > 0) { extraUnits += diff; cell.classList.add('pos'); cell.textContent = `Sobran ${fmtNum(diff)}`; }
+    else { okCount++; cell.classList.add('ok'); cell.textContent = 'Bien'; }
   }
-  const base = Number($('#clBase').value || 0), cash = Number($('#clCash').value || 0), other = Number($('#clOther').value || 0);
-  const expected = base + salesTotal + missingValue;
-  return { salesTotal, missingValue, missingUnits, extraUnits, base, cash, other, expected, counted: cash + other, difference: cash + other - expected, counts };
+  const unitsSold = clData.sales.reduce((a, r) => a + r.quantity, 0);
+  return { counts, missingUnits, extraUnits, okCount, unitsSold };
 }
 
 function updateClosing() {
   if (!clData) return;
   const k = closingNumbers();
   $('#clStats').innerHTML = [
-    ['Ventas registradas', fmtMoney(k.salesTotal)],
-    ['Unidades vendidas', fmtNum(clData.sales.reduce((a, r) => a + r.quantity, 0))],
-    ['Faltantes en el conteo', fmtNum(k.missingUnits) + ' und'],
-    ['Sobrantes en el conteo', fmtNum(k.extraUnits) + ' und'],
+    ['Vendidas', fmtNum(k.unitsSold)],
+    ['Contados', `${k.counts.length}<small> / ${clData.counts.length}</small>`],
+    ['Faltan', fmtNum(k.missingUnits)],
+    ['Sobran', fmtNum(k.extraUnits)],
   ].map(([l, v]) => `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div></div>`).join('');
-  const hasMoney = $('#clCash').value !== '' || $('#clOther').value !== '';
-  let result = '';
-  if (hasMoney) {
-    const d = Math.round(k.difference);
-    result = d === 0 ? '<div class="money-result ok">Cuadró exacto</div>'
-      : d < 0 ? `<div class="money-result bad">Faltó por cobrar ${fmtMoney(-d)}</div>`
-      : `<div class="money-result plus">Sobró ${fmtMoney(d)}</div>`;
-  }
-  $('#clMoney').innerHTML = `<div class="money-sum">
-      <div><span>Base de caja</span><span>${fmtMoney(k.base)}</span></div>
-      <div><span>+ Ventas registradas</span><span>${fmtMoney(k.salesTotal)}</span></div>
-      ${k.missingValue ? `<div><span>+ Faltantes del conteo (vendidos sin registrar, a precio de venta)</span><span>${fmtMoney(k.missingValue)}</span></div>` : ''}
-      <div class="total"><span>Debería haber en caja</span><span>${fmtMoney(k.expected)}</span></div>
-      <div><span>Contado (efectivo + transferencias)</span><span>${hasMoney ? fmtMoney(k.counted) : '—'}</span></div>
-    </div>${result}`;
 }
-['#clBase', '#clCash', '#clOther'].forEach((s) => $(s).addEventListener('input', updateClosing));
 $('#clDate').addEventListener('change', loadClosing);
 $('#clSearch').addEventListener('input', (e) => {
   const q = e.target.value.trim().toLowerCase();
-  $$('#clCounts tr[data-pid]').forEach((tr) => tr.classList.toggle('hidden', !!q && !tr.dataset.name.includes(q)));
+  $$('#clCounts li[data-pid]').forEach((li) => li.classList.toggle('hidden', !!q && !li.dataset.name.includes(q)));
 });
 $('#clSave').addEventListener('click', async () => {
   $('#clOk').textContent = ''; $('#clError').textContent = '';
   const k = closingNumbers();
-  try { localStorage.setItem('inventario-base', $('#clBase').value); } catch {}
   try {
     await api('/api/closings', { method: 'POST', body: {
-      date: $('#clDate').value, base: k.base, cash: k.cash, other: k.other, sales_total: k.salesTotal, missing_value: k.missingValue,
-      expected_money: k.expected, difference: k.difference, adjust: $('#clAdjust').checked, counts: k.counts, note: $('#clNote').value } });
+      date: $('#clDate').value, units_sold: k.unitsSold, missing_units: k.missingUnits, extra_units: k.extraUnits,
+      adjust: $('#clAdjust').checked, counts: k.counts, note: $('#clNote').value } });
     await loadProducts();
     await loadClosing();
     $('#clOk').textContent = 'Cierre guardado.' + ($('#clAdjust').checked && k.counts.length ? ' El inventario quedó igual a lo que contaste.' : '');

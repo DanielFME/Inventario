@@ -20,12 +20,12 @@
   <header>
     <strong>Inventario</strong>
     <nav>
-      <button data-tab="inicio" class="active">Inicio</button>
-      <button data-tab="movimiento">Registrar</button>
-      <button data-tab="traspasos">Traspasos</button>
-      <button data-tab="cierre">Cierre</button>
-      <button data-tab="productos">Productos</button>
-      <button data-tab="reporte">Reporte</button>
+      <button data-tab="inicio" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Inicio</span></button>
+      <button data-tab="movimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Registrar</span></button>
+      <button data-tab="traspasos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg><span>Traspasos</span></button>
+      <button data-tab="cierre"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12l2 2 4-4"/></svg><span>Cierre</span></button>
+      <button data-tab="productos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5z"/><path d="M3 7.5V16.5L12 21l9-4.5V7.5M12 12v9"/></svg><span>Productos</span></button>
+      <button data-tab="reporte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reporte</span></button>
     </nav>
     <button id="logout" class="link">Salir</button>
   </header>
@@ -134,37 +134,28 @@
     </section>
 
     <section id="tab-cierre" class="hidden">
-      <div class="card">
-        <div class="toolbar">
-          <h2>Cierre del día</h2>
-          <input type="date" id="clDate">
-        </div>
-        <p class="hint" id="clSavedInfo"></p>
-        <div class="stats" id="clStats"></div>
+      <div class="page-head">
+        <h1>Cierre del día</h1>
+        <input type="date" id="clDate" aria-label="Día del cierre">
       </div>
+      <p class="hint" id="clSavedInfo"></p>
+      <div class="stats" id="clStats"></div>
       <div class="card">
-        <h2>Ventas del día</h2>
+        <h2>Vendido hoy</h2>
         <div id="clSales"></div>
       </div>
       <div class="card">
         <div class="toolbar">
-          <h2>Conteo rápido</h2>
-          <input id="clSearch" placeholder="Buscar producto…">
+          <h2>Conteo</h2>
+          <input id="clSearch" type="search" placeholder="Buscar">
         </div>
-        <p class="hint">Escribe lo que cuentas de cada producto. Lo que dejes vacío no se cuenta.</p>
+        <p class="hint">Escribe lo que cuentas. Lo que dejes vacío no se cuenta.</p>
         <div id="clCounts"></div>
       </div>
       <div class="card">
-        <h2>Dinero</h2>
-        <div class="row">
-          <label>Base de caja (con lo que abriste)<input type="number" step="any" min="0" inputmode="decimal" id="clBase" placeholder="0"></label>
-          <label>Efectivo contado<input type="number" step="any" min="0" inputmode="decimal" id="clCash" placeholder="0"></label>
-          <label>Transferencias / datáfono<input type="number" step="any" min="0" inputmode="decimal" id="clOther" placeholder="0"></label>
-        </div>
-        <div id="clMoney"></div>
-        <label class="check"><input type="checkbox" id="clAdjust" checked> Ajustar el inventario a lo que conté</label>
+        <label class="check"><input type="checkbox" id="clAdjust" checked> Dejar el inventario igual a lo que conté</label>
         <label>Nota<input id="clNote" placeholder="Opcional"></label>
-        <button id="clSave">Guardar cierre</button>
+        <button id="clSave" class="block">Guardar cierre</button>
         <p class="ok" id="clOk"></p>
         <p class="error" id="clError"></p>
       </div>

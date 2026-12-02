@@ -1,4 +1,4 @@
-// Cierre del día (versión con servidor): ventas del día, conteo rápido y cuadre de caja
+// Cierre del día (versión con servidor): unidades vendidas en el día y conteo de inventario
 const { pool } = require('./db');
 
 async function migrateClosings() {
@@ -61,10 +61,10 @@ function register(app, { wrap, bad, num, TZ }) {
     const b = req.body || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) throw bad('Fecha inválida');
     const counts = (b.counts || []).filter((c) => c.counted !== '' && c.counted != null)
-      .map((c) => ({ product_id: Number(c.product_id), expected: num(c.expected), counted: num(c.counted), price: num(c.price) }));
+      .map((c) => ({ product_id: Number(c.product_id), expected: num(c.expected), counted: num(c.counted) }));
     if (counts.some((c) => !Number.isFinite(c.counted) || c.counted < 0)) throw bad('Las cantidades contadas deben ser números positivos');
-    const data = { base: num(b.base), cash: num(b.cash), other: num(b.other), sales_total: num(b.sales_total), missing_value: num(b.missing_value),
-      expected_money: num(b.expected_money), difference: num(b.difference), adjusted: !!b.adjust, counts, note: String(b.note || '').trim() || null };
+    const data = { units_sold: num(b.units_sold), missing_units: num(b.missing_units), extra_units: num(b.extra_units),
+      adjusted: !!b.adjust, counts, note: String(b.note || '').trim() || null };
     const client = await pool.connect();
     try {
       await client.query('BEGIN');

@@ -281,7 +281,7 @@
       if (!db.nextC) db.nextC = 1;
       const id = old ? old.id : db.nextC++;
       const counts = (b.counts || []).filter((c) => c.counted !== '' && c.counted != null)
-        .map((c) => ({ product_id: Number(c.product_id), name: (pById(c.product_id) || {}).name, expected: n(c.expected), counted: n(c.counted), price: n(c.price) }));
+        .map((c) => ({ product_id: Number(c.product_id), name: (pById(c.product_id) || {}).name, expected: n(c.expected), counted: n(c.counted) }));
       if (counts.some((c) => !Number.isFinite(c.counted) || c.counted < 0)) err('Las cantidades contadas deben ser números positivos');
       // Reemplaza los ajustes de un cierre anterior del mismo día
       db.movements = db.movements.filter((m) => m.closing_id !== id);
@@ -294,8 +294,7 @@
             note: `Cierre del día ${b.date}: ${diff < 0 ? 'faltante' : 'sobrante'}`, occurred_at: ts.toISOString(), closing_id: id });
         }
       }
-      const rec = { id, date: b.date, base: n(b.base), cash: n(b.cash), other: n(b.other), sales_total: n(b.sales_total),
-        missing_value: n(b.missing_value), expected_money: n(b.expected_money), difference: n(b.difference), adjusted: !!b.adjust,
+      const rec = { id, date: b.date, units_sold: n(b.units_sold), missing_units: n(b.missing_units), extra_units: n(b.extra_units), adjusted: !!b.adjust,
         counts, note: txt(b.note), saved_at: new Date().toISOString() };
       db.closings = db.closings.filter((c) => c.date !== b.date).concat(rec);
       await save();

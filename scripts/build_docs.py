@@ -44,7 +44,7 @@ open(DST + 'index.html', 'w').write(html)
 
 # ---------- styles.css ----------
 css = open(SRC + 'styles.css').read() + '''
-.file-btn { flex:0 0 auto; flex-direction:row; margin:0; color:var(--text); font-size:15px; cursor:pointer; }
+.file-btn { flex:0 0 auto; flex-direction:row; margin:0; min-width:0; cursor:pointer; }
 .file-btn input { display:none; }
 #backupBtn { flex:0 0 auto; }
 '''
