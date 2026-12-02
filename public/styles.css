@@ -65,3 +65,8 @@ label.check { flex-direction:row; align-items:center; gap:8px; color:var(--text)
 .tr-card .head strong { flex:1; }
 .tr-card .items { font-size:13px; color:var(--muted); margin-top:4px; }
 .photo-dialog { width:min(900px,96vw); } .photo-dialog img { width:100%; border-radius:8px; }
+
+.segmented.compact { margin-bottom:0; } .segmented.compact button { padding:6px 10px; font-size:13px; }
+.tag.dir-entrada { background:#dcfce7; color:var(--in); } .tag.dir-salida { background:#fee2e2; color:var(--out); }
+.tr-items td:first-child { min-width:90px; } .tr-items td:nth-child(2) { min-width:180px; } .tr-items td:nth-child(3) input { min-width:56px; }
+#trForm.dir-salida .tr-items th:nth-child(7), #trForm.dir-salida .tr-items td:nth-child(7) { display:none; }

@@ -238,6 +238,25 @@ async function loadReport() {
 
 // ---------- Traspasos ----------
 let trPhotoData = null;
+let trDir = 'entrada';
+let trFilter = '';
+const DIR_HINT = {
+  entrada: 'Llega a tu punto: lo entregado suma al inventario y las devoluciones restan.',
+  salida: 'Sale de tu punto: lo entregado resta del inventario y lo que te devuelvan vuelve a sumar.',
+};
+function setTrDir(d) {
+  trDir = d;
+  $$('#trDir button').forEach((b) => b.classList.toggle('active', b.dataset.dir === d));
+  $('#trDirHint').textContent = DIR_HINT[d];
+  $('#consumoCheck').classList.toggle('hidden', d !== 'entrada');
+  $('#trForm').classList.toggle('dir-salida', d === 'salida');
+}
+$$('#trDir button').forEach((b) => b.addEventListener('click', () => setTrDir(b.dataset.dir)));
+$$('#trFilter button').forEach((b) => b.addEventListener('click', () => {
+  trFilter = b.dataset.f;
+  $$('#trFilter button').forEach((x) => x.classList.toggle('active', x === b));
+  loadTransfers();
+}));
 
 function transferCards(list, withDelete = true) {
   if (!list.length) return '<p class="empty">No hay hojas registradas en este mes.</p>';
@@ -246,7 +265,7 @@ function transferCards(list, withDelete = true) {
     const img = t.has_photo ? `<img src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" data-photo="${t.id}" alt="Foto hoja ${esc(t.number)}" loading="lazy">` : '<div class="nophoto">Sin foto</div>';
     const items = t.items.map((i) => `${esc(i.name)}: ${fmtNum(i.delivered)}${i.returned ? ` (dev. ${fmtNum(i.returned)})` : ''}`).join(' · ');
     return `<div class="tr-card">${img}<div>
-      <div class="head"><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'} · ${esc(date)}</strong>
+      <div class="head"><span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'} · ${esc(date)}</strong>
         <span class="chip">${esc(t.from_location || '')}${t.to_location ? ' → ' + esc(t.to_location) : ''}</span>
         ${withDelete ? `<button class="small danger" data-del-tr="${t.id}">Borrar</button>` : ''}</div>
       <div class="items">${items}</div>${t.note ? `<div class="items">${esc(t.note)}</div>` : ''}</div></div>`;
@@ -267,7 +286,7 @@ document.addEventListener('click', async (e) => {
 async function loadTransfers() {
   const month = $('#trMonth').value || today().slice(0, 7);
   $('#trMonth').value = month;
-  const list = await api('/api/transfers?month=' + month);
+  const list = await api('/api/transfers?month=' + month + (trFilter ? '&direction=' + trFilter : ''));
   $('#trList').innerHTML = transferCards(list);
   const locs = [...new Set(list.flatMap((t) => [t.from_location, t.to_location]).filter(Boolean))];
   $('#locList').innerHTML = locs.map((l) => `<option value="${esc(l)}">`).join('');
@@ -278,7 +297,8 @@ function trRow(it = {}) {
   const tr = document.createElement('tr');
   const p = it.product_id ? products.find((x) => x.id === it.product_id) : null;
   const name = p ? productLabel(p) : (it.description || '');
-  tr.innerHTML = `<td><input class="tr-prod" list="productList" placeholder="Busca o escribe uno nuevo" value="${esc(name)}"></td>
+  tr.innerHTML = `<td><input class="tr-code" placeholder="Opcional" value="${esc((p && p.sku) || it.code || '')}"></td>
+    <td><input class="tr-prod" list="productList" placeholder="Busca o escribe uno nuevo" value="${esc(name)}"></td>
     <td><input class="tr-unit" value="${esc(it.unit || (p && p.unit) || 'und')}"></td>
     ${['requested', 'delivered', 'returned', 'consumed'].map((k) => `<td class="num"><input type="number" step="any" min="0" inputmode="decimal" class="tr-${k}" value="${esc(it[k] ?? '')}"></td>`).join('')}
     <td><button type="button" class="small link" title="Quitar">✕</button></td>`;
@@ -301,6 +321,7 @@ function openTransferForm() {
   $('#trItems').innerHTML = '';
   for (let i = 0; i < 3; i++) trRow();
   f.transfer_date.value = today();
+  setTrDir('entrada');
   f.classList.remove('hidden');
   $('#trListCard').classList.add('hidden');
 }
@@ -360,9 +381,10 @@ $('#trForm').addEventListener('submit', async (e) => {
   for (const tr of $$('#trItems tr')) {
     const label = tr.querySelector('.tr-prod').value.trim();
     if (!label) continue;
-    const p = findProduct(label);
+    const code = tr.querySelector('.tr-code').value.trim();
+    const p = findProduct(label) || (code && products.find((x) => x.sku && x.sku.toLowerCase() === code.toLowerCase()));
     const v = (k) => tr.querySelector('.tr-' + k).value;
-    items.push({ product_id: p ? p.id : null, new_product_name: p ? null : label, unit: tr.querySelector('.tr-unit').value,
+    items.push({ product_id: p ? p.id : null, new_product_name: p ? null : label, code, unit: tr.querySelector('.tr-unit').value,
       requested: v('requested'), delivered: v('delivered'), returned: v('returned'), consumed: v('consumed') });
   }
   if (!items.length) { $('#trError').textContent = 'Agrega al menos un artículo'; return; }
@@ -371,7 +393,7 @@ $('#trForm').addEventListener('submit', async (e) => {
   try {
     await api('/api/transfers', { method: 'POST', body: {
       number: f.number.value, transfer_date: f.transfer_date.value, from_location: f.from_location.value, to_location: f.to_location.value,
-      note: f.note.value, consumption_as_sale: f.consumption_as_sale.checked, photo: trPhotoData, items } });
+      note: f.note.value, consumption_as_sale: f.consumption_as_sale.checked, direction: trDir, photo: trPhotoData, items } });
     await loadProducts();
     closeTransferForm();
     $('#trMonth').value = f.transfer_date.value.slice(0, 7);

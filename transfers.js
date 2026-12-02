@@ -26,6 +26,8 @@ async function migrateTransfers() {
       consumed NUMERIC(14,3) NOT NULL DEFAULT 0
     );
     ALTER TABLE movements ADD COLUMN IF NOT EXISTS transfer_id INTEGER REFERENCES transfers(id) ON DELETE CASCADE;
+    ALTER TABLE transfers ADD COLUMN IF NOT EXISTS direction TEXT NOT NULL DEFAULT 'entrada';
+    ALTER TABLE transfer_items ADD COLUMN IF NOT EXISTS code TEXT;
     CREATE INDEX IF NOT EXISTS transfers_date_idx ON transfers (transfer_date);
   `);
 }
@@ -45,49 +47,60 @@ function register(app, { wrap, bad, num, TZ }) {
     const items = (b.items || []).filter((it) => it.product_id || String(it.new_product_name || '').trim());
     if (!items.length) throw bad('Agrega al menos un artículo');
     const [photo, photoType] = decodePhoto(b.photo);
-    const consumptionAsSale = b.consumption_as_sale !== false;
+    const direction = b.direction === 'salida' ? 'salida' : 'entrada';
+    const consumptionAsSale = direction === 'entrada' && b.consumption_as_sale !== false;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       const t = await client.query(
-        `INSERT INTO transfers (number, from_location, to_location, transfer_date, photo, photo_type, note, consumption_as_sale)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, number, from_location, to_location, transfer_date`,
+        `INSERT INTO transfers (number, from_location, to_location, transfer_date, photo, photo_type, note, consumption_as_sale, direction)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, number, from_location, to_location, transfer_date, direction`,
         [String(b.number || '').trim() || null, String(b.from_location || '').trim() || null, String(b.to_location || '').trim() || null,
-          b.transfer_date, photo, photoType, String(b.note || '').trim() || null, consumptionAsSale]);
+          b.transfer_date, photo, photoType, String(b.note || '').trim() || null, consumptionAsSale, direction]);
       const tr = t.rows[0];
       // Hora del movimiento: mediodía local del día de la hoja (o ahora si la hoja es de hoy)
       const when = await client.query(
         `SELECT CASE WHEN $1::date = (now() AT TIME ZONE $2)::date THEN now()
                      ELSE ($1::date + TIME '12:00') AT TIME ZONE $2 END AS ts`, [b.transfer_date, TZ]);
       const ts = when.rows[0].ts;
-      const label = `Traspaso${tr.number ? ' No. ' + tr.number : ''}${tr.from_location ? ' de ' + tr.from_location : ''}`;
+      const place = direction === 'entrada' ? (tr.from_location ? ' de ' + tr.from_location : '') : (tr.to_location ? ' a ' + tr.to_location : '');
+      const label = `Traspaso${tr.number ? ' No. ' + tr.number : ''}${place}`;
       for (const it of items) {
         let pid = it.product_id ? Number(it.product_id) : null;
+        const code = String(it.code || '').trim() || null;
         let product;
         if (pid) {
           product = (await client.query('SELECT * FROM products WHERE id = $1', [pid])).rows[0];
           if (!product) throw bad('Producto no encontrado');
         } else {
           const name = String(it.new_product_name).trim();
-          product = (await client.query('SELECT * FROM products WHERE lower(name) = lower($1) AND active', [name])).rows[0];
+          if (code) product = (await client.query('SELECT * FROM products WHERE lower(sku) = lower($1)', [code])).rows[0];
+          if (!product) product = (await client.query('SELECT * FROM products WHERE lower(name) = lower($1) AND active', [name])).rows[0];
           if (!product) {
             product = (await client.query(
-              `INSERT INTO products (name, unit, category) VALUES ($1, $2, $3) RETURNING *`,
-              [name, String(it.unit || 'und').trim() || 'und', tr.from_location])).rows[0];
+              `INSERT INTO products (sku, name, unit, category) VALUES ($1, $2, $3, $4) RETURNING *`,
+              [code, name, String(it.unit || 'und').trim() || 'und', direction === 'entrada' ? tr.from_location : null])).rows[0];
           }
           pid = product.id;
         }
         const delivered = num(it.delivered), returned = num(it.returned), consumed = num(it.consumed), requested = num(it.requested);
         if ([delivered, returned, consumed, requested].some((v) => !Number.isFinite(v) || v < 0)) throw bad('Las cantidades deben ser números positivos');
         await client.query(
-          `INSERT INTO transfer_items (transfer_id, product_id, unit, requested, delivered, returned, consumed) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [tr.id, pid, it.unit || product.unit, requested, delivered, returned, consumed]);
+          `INSERT INTO transfer_items (transfer_id, product_id, unit, requested, delivered, returned, consumed, code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [tr.id, pid, it.unit || product.unit, requested, delivered, returned, consumed, code || product.sku]);
         const mv = (type, qty, price, note) => client.query(
           `INSERT INTO movements (product_id, type, quantity, unit_price, note, occurred_at, transfer_id) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
           [pid, type, qty, price, note, ts, tr.id]);
-        if (delivered > 0) await mv('entrada', delivered, product.cost_price, label);
-        if (returned > 0) await mv('salida', returned, null, `Devolución · ${label}`);
-        if (consumptionAsSale && consumed > 0) await mv('salida', consumed, product.sale_price, `Consumo · ${label}`);
+        if (direction === 'entrada') {
+          // Llega a mi punto: suma lo entregado; las devoluciones y (si se marca) el consumo restan
+          if (delivered > 0) await mv('entrada', delivered, product.cost_price, label);
+          if (returned > 0) await mv('salida', returned, null, `Devolución · ${label}`);
+          if (consumptionAsSale && consumed > 0) await mv('salida', consumed, product.sale_price, `Consumo · ${label}`);
+        } else {
+          // Sale de mi punto: resta lo entregado (sin valor de venta); lo que me devuelven vuelve a sumar
+          if (delivered > 0) await mv('salida', delivered, null, label);
+          if (returned > 0) await mv('entrada', returned, null, `Devolución · ${label}`);
+        }
       }
       await client.query('COMMIT');
       res.json(tr);
@@ -96,15 +109,20 @@ function register(app, { wrap, bad, num, TZ }) {
 
   app.get('/api/transfers', wrap(async (req, res) => {
     const params = [];
-    let where = '';
+    const conds = [];
     if (/^\d{4}-\d{2}$/.test(req.query.month || '')) {
       params.push(req.query.month + '-01');
-      where = `WHERE t.transfer_date >= $1::date AND t.transfer_date < ($1::date + INTERVAL '1 month')`;
+      conds.push(`t.transfer_date >= $${params.length}::date AND t.transfer_date < ($${params.length}::date + INTERVAL '1 month')`);
     }
+    if (['entrada', 'salida'].includes(req.query.direction)) {
+      params.push(req.query.direction);
+      conds.push(`t.direction = $${params.length}`);
+    }
+    const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
     const r = await pool.query(`
       SELECT t.id, t.number, t.from_location, t.to_location, to_char(t.transfer_date, 'YYYY-MM-DD') AS transfer_date,
-             t.note, t.consumption_as_sale, (t.photo IS NOT NULL) AS has_photo,
-             COALESCE(json_agg(json_build_object('product_id', i.product_id, 'name', p.name, 'unit', i.unit,
+             t.note, t.consumption_as_sale, t.direction, (t.photo IS NOT NULL) AS has_photo,
+             COALESCE(json_agg(json_build_object('product_id', i.product_id, 'name', p.name, 'code', i.code, 'unit', i.unit,
                'requested', i.requested::float, 'delivered', i.delivered::float, 'returned', i.returned::float, 'consumed', i.consumed::float)
                ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
       FROM transfers t LEFT JOIN transfer_items i ON i.transfer_id = t.id LEFT JOIN products p ON p.id = i.product_id

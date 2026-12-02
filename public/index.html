@@ -78,6 +78,11 @@
     <section id="tab-traspasos" class="hidden">
       <form id="trForm" class="card hidden">
         <div class="toolbar"><h2>Nueva hoja de traspaso</h2><button type="button" class="secondary" id="trCancel">Cancelar</button></div>
+        <div class="segmented" id="trDir">
+          <button type="button" data-dir="entrada" class="active">Entrada a mi punto</button>
+          <button type="button" data-dir="salida">Salida de mi punto</button>
+        </div>
+        <p class="hint" id="trDirHint"></p>
         <div class="tr-grid">
           <div class="tr-photo">
             <label class="photo-drop" id="photoDrop">
@@ -102,12 +107,12 @@
         </div>
         <div class="table-wrap">
           <table class="tr-items"><thead><tr>
-            <th>Artículo</th><th>Unidad</th><th class="num">Solicitada</th><th class="num">Entregada</th><th class="num">Devolución</th><th class="num">Consumo</th><th></th>
+            <th>Código</th><th>Artículo</th><th>Unidad</th><th class="num">Solicitada</th><th class="num">Entregada</th><th class="num">Devolución</th><th class="num">Consumo</th><th></th>
           </tr></thead><tbody id="trItems"></tbody></table>
         </div>
         <button type="button" class="small secondary" id="trAddRow">+ Agregar artículo</button>
-        <label class="check"><input type="checkbox" name="consumption_as_sale" checked> Registrar el consumo como salida del inventario</label>
-        <p class="hint">Lo entregado entra al inventario y las devoluciones salen. Si un artículo no existe, se crea solo.</p>
+        <label class="check" id="consumoCheck"><input type="checkbox" name="consumption_as_sale" checked> Registrar el consumo como salida del inventario</label>
+        <p class="hint">Si un artículo no existe, se crea solo con su código.</p>
         <label>Nota<input name="note" placeholder="Opcional"></label>
         <button type="submit">Guardar hoja</button>
         <p class="error" id="trError"></p>
@@ -115,6 +120,11 @@
       <div class="card" id="trListCard">
         <div class="toolbar">
           <h2>Hojas de traspaso</h2>
+          <div class="segmented compact" id="trFilter">
+            <button type="button" data-f="" class="active">Todas</button>
+            <button type="button" data-f="entrada">Entradas</button>
+            <button type="button" data-f="salida">Salidas</button>
+          </div>
           <input type="month" id="trMonth">
           <button id="trNew">+ Nueva hoja</button>
         </div>
