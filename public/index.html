@@ -33,7 +33,7 @@
   <main>
     <section id="tab-inicio">
       <div class="stats" id="stats"></div>
-      <div class="card">
+      <div class="card" id="lowStockCard">
         <h2>Stock bajo</h2>
         <div id="lowStock"></div>
       </div>
@@ -108,12 +108,12 @@
         </div>
         <div class="table-wrap">
           <table class="tr-items"><thead><tr>
-            <th>Código</th><th>Artículo</th><th>Unidad</th><th class="num">Solicitada</th><th class="num">Entregada</th><th class="num">Devolución</th><th class="num">Consumo</th><th></th>
+            <th>Artículo</th><th>Unidad</th><th class="num">Solicitada</th><th class="num">Entregada</th><th class="num">Devolución</th><th class="num">Consumo</th><th></th>
           </tr></thead><tbody id="trItems"></tbody></table>
         </div>
         <button type="button" class="small secondary" id="trAddRow">+ Agregar artículo</button>
         <label class="check" id="consumoCheck"><input type="checkbox" name="consumption_as_sale" checked> Registrar el consumo como salida del inventario</label>
-        <p class="hint">Si un artículo no existe, se crea solo con su código.</p>
+        <p class="hint">Si un artículo no existe, se crea solo.</p>
         <label>Nota<input name="note" placeholder="Opcional"></label>
         <button type="submit">Guardar hoja</button>
         <p class="error" id="trError"></p>
@@ -206,21 +206,13 @@
   <form id="productForm" method="dialog">
     <h2 id="productDialogTitle">Producto</h2>
     <input type="hidden" name="id">
+    <input type="hidden" name="sku"><input type="hidden" name="unit" value="und">
+    <input type="hidden" name="min_stock" value="0"><input type="hidden" name="cost_price" value="0">
     <label>Nombre<input name="name" required></label>
-    <div class="row">
-      <label>Código / SKU<input name="sku"></label>
-      <label>Categoría<input name="category" list="categoryList"></label>
-      <datalist id="categoryList"></datalist>
-    </div>
-    <div class="row">
-      <label>Unidad<input name="unit" value="und"></label>
-      <label>Stock mínimo<input type="number" step="any" name="min_stock" value="0"></label>
-    </div>
-    <div class="row">
-      <label>Precio de costo<input type="number" step="any" name="cost_price" value="0"></label>
-      <label>Precio de venta<input type="number" step="any" name="sale_price" value="0"></label>
-    </div>
-    <label id="initialStockLabel">Stock inicial<input type="number" step="any" name="initial_stock" value="0"></label>
+    <label>Precio<input type="number" step="any" min="0" inputmode="decimal" name="sale_price" placeholder="0"></label>
+    <label>Categoría<input name="category" list="categoryList" placeholder="Opcional"></label>
+    <datalist id="categoryList"></datalist>
+    <label id="initialStockLabel">Cantidad que tienes ahora<input type="number" step="any" min="0" inputmode="decimal" name="initial_stock" placeholder="0"></label>
     <p class="error" id="productError"></p>
     <div class="actions">
       <button type="button" class="secondary" id="cancelProduct">Cancelar</button>

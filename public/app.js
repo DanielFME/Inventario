@@ -58,7 +58,7 @@ async function loadProducts() {
   const cats = [...new Set(products.map((p) => p.category).filter(Boolean))];
   $('#categoryList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
 }
-const productLabel = (p) => (p.sku ? `${p.sku} · ` : '') + p.name;
+const productLabel = (p) => p.name;
 const findProduct = (label) => products.find((p) => productLabel(p) === label) ||
   products.find((p) => p.name.toLowerCase() === label.trim().toLowerCase() || (p.sku && p.sku.toLowerCase() === label.trim().toLowerCase()));
 
@@ -96,13 +96,15 @@ async function loadHome() {
     api('/api/report?month=' + month),
     api(`/api/movements?from=${today()}&to=${today()}`),
   ]);
-  const value = products.reduce((s, p) => s + p.stock * Number(p.cost_price), 0);
+  const value = products.reduce((s, p) => s + Math.max(p.stock, 0) * Number(p.sale_price || 0), 0);
+  const units = products.reduce((s, p) => s + Math.max(p.stock, 0), 0);
+  $('#lowStockCard').classList.toggle('hidden', !products.some((p) => Number(p.min_stock) > 0));
   const low = products.filter((p) => Number(p.min_stock) > 0 && p.stock <= Number(p.min_stock));
   $('#stats').innerHTML = [
     ['Productos', fmtNum(products.length)],
-    ['Valor del inventario (costo)', fmtMoney(value)],
+    ['Unidades en inventario', fmtNum(units)],
     ['Ventas del mes', fmtMoney(rep.totals.ventas_valor)],
-    ['Compras del mes', fmtMoney(rep.totals.compras_valor)],
+    ['Inventario a precio de venta', fmtMoney(value)],
   ].map(([l, v]) => `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div></div>`).join('');
   $('#lowStock').innerHTML = low.length
     ? `<table><thead><tr><th>Producto</th><th class="num">Stock</th><th class="num">Mínimo</th></tr></thead><tbody>${low.map((p) =>
@@ -184,7 +186,7 @@ function renderProducts() {
     <ul class="list prod-list">${ps.map((p) => {
       const low = Number(p.min_stock) > 0 && p.stock <= Number(p.min_stock);
       return `<li data-edit="${p.id}" tabindex="0" role="button">
-        <div class="grow"><span>${esc(p.name)}</span><small>${p.sku ? esc(p.sku) + ' · ' : ''}${Number(p.sale_price) ? fmtMoney(p.sale_price) : '<span class="pos">Sin precio</span>'}</small></div>
+        <div class="grow"><span>${esc(p.name)}</span><small>${Number(p.sale_price) ? fmtMoney(p.sale_price) : '<span class="pos">Sin precio</span>'}</small></div>
         <strong class="${low ? 'low' : ''}">${fmtNum(p.stock)} ${esc(p.unit)}</strong>
         <span class="chev">›</span></li>`;
     }).join('')}</ul></div>`).join('');
@@ -333,8 +335,7 @@ function trRow(it = {}) {
   const tr = document.createElement('tr');
   const p = it.product_id ? products.find((x) => x.id === it.product_id) : null;
   const name = p ? productLabel(p) : (it.description || '');
-  tr.innerHTML = `<td><input class="tr-code" placeholder="Opcional" value="${esc((p && p.sku) || it.code || '')}"></td>
-    <td><input class="tr-prod" list="productList" placeholder="Busca o escribe uno nuevo" value="${esc(name)}"></td>
+  tr.innerHTML = `<td><input class="tr-prod" list="productList" placeholder="Busca o escribe uno nuevo" value="${esc(name)}"></td>
     <td><input class="tr-unit" value="${esc(it.unit || (p && p.unit) || 'und')}"></td>
     ${['requested', 'delivered', 'returned', 'consumed'].map((k) => `<td class="num"><input type="number" step="any" min="0" inputmode="decimal" class="tr-${k}" value="${esc(it[k] ?? '')}"></td>`).join('')}
     <td><button type="button" class="small link" title="Quitar">✕</button></td>`;
@@ -417,8 +418,8 @@ $('#trForm').addEventListener('submit', async (e) => {
   for (const tr of $$('#trItems tr')) {
     const label = tr.querySelector('.tr-prod').value.trim();
     if (!label) continue;
-    const code = tr.querySelector('.tr-code').value.trim();
-    const p = findProduct(label) || (code && products.find((x) => x.sku && x.sku.toLowerCase() === code.toLowerCase()));
+    const code = '';
+    const p = findProduct(label);
     const v = (k) => tr.querySelector('.tr-' + k).value;
     items.push({ product_id: p ? p.id : null, new_product_name: p ? null : label, code, unit: tr.querySelector('.tr-unit').value,
       requested: v('requested'), delivered: v('delivered'), returned: v('returned'), consumed: v('consumed') });

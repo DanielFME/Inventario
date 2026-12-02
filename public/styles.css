@@ -188,8 +188,8 @@ dialog h2 { font-size: 18px; margin-bottom: 16px; }
 .tr-items td { padding: 4px 3px; border-bottom: none; }
 .tr-items th { padding: 6px 3px; border-bottom: none; }
 .tr-items td.num input { text-align: right; min-width: 66px; }
-.tr-items td:first-child { min-width: 96px; } .tr-items td:nth-child(2) { min-width: 180px; } .tr-items td:nth-child(3) input { min-width: 60px; }
-#trForm.dir-salida .tr-items th:nth-child(7), #trForm.dir-salida .tr-items td:nth-child(7) { display: none; }
+.tr-items td:first-child { min-width: 170px; } .tr-items td:nth-child(2) input { min-width: 60px; }
+#trForm.dir-salida .tr-items th:nth-child(6), #trForm.dir-salida .tr-items td:nth-child(6) { display: none; }
 .tr-card { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: start; }
 .tr-card:last-child { border-bottom: none; }
 .tr-card img, .tr-card .nophoto {
