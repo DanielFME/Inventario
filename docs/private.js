@@ -102,10 +102,15 @@
       : '<p class="empty">Nadie te debe nada. 🎉</p>';
     $('#paidList').innerHTML = paid.length ? paid.slice(0, 50).map((x) => item({ ...x, name: x.person + ' · ' + x.name }, false)).join('') : '<p class="empty">Todavía no hay pagos.</p>';
     // Consumo propio del mes
-    const ref = d.own.reduce((s, x) => s + x.ref, 0);
-    $('#ownTotal').textContent = d.own.length ? `${d.own.length} ${d.own.length === 1 ? 'registro' : 'registros'} · ${fmtMoney(ref)} a precio de venta` : '';
-    $('#ownList').innerHTML = d.own.length ? `<ul class="list">${d.own.map((x) => `<li><div class="grow"><span>${fmtNum(x.quantity)} ${esc(x.name)}</span><small>${esc(dmy(x.date))}</small></div>
-      <small>${fmtMoney(x.ref)}</small><button type="button" class="small link" data-delown="${x.id}" aria-label="Borrar">✕</button></li>`).join('')}</ul>` : '<p class="empty">No has anotado consumo este mes.</p>';
+    const owe = d.own.filter((x) => !x.paid_at), done = d.own.filter((x) => x.paid_at);
+    const sum = (xs) => xs.reduce((s, x) => s + x.ref, 0);
+    $('#ownTotal').innerHTML = d.own.length ? `<span class="grow">Por pagar <b>${fmtMoney(sum(owe))}</b> · Pagado <b>${fmtMoney(sum(done))}</b></span>
+      ${owe.length ? `<button type="button" class="small" data-payownall="${owe.map((x) => x.id).join(',')}">Pagué todo</button>` : ''}` : '';
+    $('#ownList').innerHTML = d.own.length ? `<ul class="list">${[...owe, ...done].map((x) => `<li class="${x.paid_at ? 'paid' : ''}"><div class="grow"><span>${fmtNum(x.quantity)} ${esc(x.name)}</span>
+      <small>${esc(dmy(x.date))}${x.paid_at ? ' · pagado el ' + esc(new Date(x.paid_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })) : ''}</small></div>
+      <small>${fmtMoney(x.ref)}</small>
+      ${x.paid_at ? `<button type="button" class="small link" data-unpayown="${x.id}">Deshacer</button>` : `<button type="button" class="small secondary" data-payown="${x.id}">Pagué</button>`}
+      <button type="button" class="small link" data-delown="${x.id}" aria-label="Borrar">✕</button></li>`).join('')}</ul>` : '<p class="empty">No has anotado consumo este mes.</p>';
   }
   $('#ownMonth').addEventListener('change', load);
 
@@ -116,6 +121,9 @@
     else if (ds.unpay) await P.payDebts([Number(ds.unpay)], false);
     else if (ds.payall) await P.payDebts(ds.payall.split(',').map(Number), true);
     else if (ds.deldebt) { if (!confirm('¿Borrar esta deuda? El producto vuelve al inventario.')) return; await P.delDebt(Number(ds.deldebt)); }
+    else if (ds.payown) await P.payOwn([Number(ds.payown)], true);
+    else if (ds.unpayown) await P.payOwn([Number(ds.unpayown)], false);
+    else if (ds.payownall) await P.payOwn(ds.payownall.split(',').map(Number), true);
     else if (ds.delown) { if (!confirm('¿Borrar este registro? El producto vuelve al inventario.')) return; await P.delOwn(Number(ds.delown)); }
     else return;
     await loadProducts();

@@ -61,6 +61,6 @@ Edición de hojas y productos frecuentes: solo en la versión local (docs/).
 Se abre manteniendo presionado el título **Inventario** (1 segundo). La primera vez se crea un usuario y una contraseña; se guardan solo en el celular como hash PBKDF2, nunca en el repo. Se cierra sola a los 3 minutos sin uso o al salir de la app.
 
 - **Me deben:** quién se llevó qué, cuánto y cuándo. Descuenta del inventario y cuenta como venta. Se marca "Pagó" por producto o "Pagó todo" por persona.
-- **Consumo propio:** lo que te comes. Descuenta del inventario pero no cuenta como venta; muestra el total del mes a precio de venta.
+- **Consumo propio:** lo que te comes. Descuenta del inventario pero no cuenta como venta. Muestra por pagar y pagado del mes a precio de venta, con "Pagué" por producto y "Pagué todo".
 
 La clave solo evita que alguien la vea de pasada: los datos viven en el celular sin cifrar y entran en el respaldo.

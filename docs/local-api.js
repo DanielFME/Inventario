@@ -453,7 +453,7 @@
         const debts = ((db.priv && db.priv.debts) || []).map((d) => ({ ...d, name: (pById(d.product_id) || {}).name || '—' }))
           .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
         const own = db.movements.filter((m) => m.private === 'propio' && dayStr(new Date(m.occurred_at)).slice(0, 7) === month)
-          .map((m) => { const p = pById(m.product_id) || {}; return { id: m.id, date: dayStr(new Date(m.occurred_at)), name: p.name || '—', quantity: m.quantity, unit: p.unit, ref: m.quantity * (p.sale_price || 0) }; })
+          .map((m) => { const p = pById(m.product_id) || {}; return { id: m.id, date: dayStr(new Date(m.occurred_at)), name: p.name || '—', quantity: m.quantity, unit: p.unit, ref: m.quantity * (m.own_price ?? p.sale_price ?? 0), paid_at: m.paid_at || null }; })
           .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
         return { debts, own, people: [...new Set(debts.map((d) => d.person))].sort((a, b) => a.localeCompare(b, 'es')) };
       },
@@ -486,6 +486,16 @@
         const p = pById(b.product_id); if (!p) err('Elige un producto de la lista');
         const qty = n(b.quantity); if (!(qty > 0)) err('La cantidad debe ser mayor que cero');
         db.movements.push({ id: db.nextM++, product_id: p.id, type: 'salida', quantity: qty, unit_price: 0, note: 'Consumo propio', occurred_at: when(b.date), private: 'propio' });
+        await save();
+      },
+      async payOwn(ids, paid) {
+        await ready;
+        for (const m of db.movements) if (m.private === 'propio' && ids.includes(m.id)) {
+          const p = pById(m.product_id) || {};
+          m.paid_at = paid ? new Date().toISOString() : null;
+          // Guarda el precio con el que pagó, por si después cambia el precio del producto
+          m.own_price = paid ? (m.own_price ?? p.sale_price ?? 0) : m.own_price;
+        }
         await save();
       },
       async delOwn(id) {

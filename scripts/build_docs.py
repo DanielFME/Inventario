@@ -86,7 +86,8 @@ html = patch(html, [
           <button type="submit">Anotar</button>
           <p class="error" id="ownError"></p>
         </form>
-        <div class="card"><div class="toolbar"><h2>Este mes</h2><input type="month" id="ownMonth"></div><p class="hint" id="ownTotal"></p><div id="ownList"></div></div>
+        <div class="card"><div class="toolbar"><h2>Este mes</h2><input type="month" id="ownMonth"></div>
+          <div class="own-sum" id="ownTotal"></div><div id="ownList"></div></div>
       </div>
     </section>
 
@@ -143,6 +144,10 @@ css = open(SRC + 'styles.css').read() + '''
 .debt-item small { color: var(--muted); font-size: 12px; }
 .debt-item .amt { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pv-paid summary { cursor: pointer; font-weight: 600; }
+.own-sum { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px; font-size: 14px; color: var(--muted); }
+.own-sum b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.own-sum .grow { flex: 1; }
+#ownList li.paid span { color: var(--muted); }
 .sf-mhead { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); padding: 6px 0; border-bottom: 1px solid var(--line); }
 .sf-mhead span:first-child { display: inline-block; font-weight: 600; color: var(--ink); }
 .sf-mhead span:first-child::first-letter { text-transform: uppercase; }
