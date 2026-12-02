@@ -37,3 +37,7 @@ Las tablas se crean solas al arrancar.
 1. Crear un proyecto con un servicio Postgres y un servicio desde este repositorio.
 2. En el servicio de la app: `DATABASE_URL=${{Postgres.DATABASE_URL}}` y `APP_PASSWORD=...`.
 3. Generar un dominio público.
+
+## Pendientes en SEVEN
+
+Al guardar una hoja o comanda puedes marcar **Pendiente de hacer en SEVEN**. Las pendientes salen en Inicio, de todos los meses, hasta que toques **Hecho**. En Traspasos cada hoja muestra si está pendiente o ya hecha, y se puede deshacer.

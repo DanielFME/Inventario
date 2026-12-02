@@ -28,6 +28,8 @@ async function migrateTransfers() {
     ALTER TABLE movements ADD COLUMN IF NOT EXISTS transfer_id INTEGER REFERENCES transfers(id) ON DELETE CASCADE;
     ALTER TABLE transfers ADD COLUMN IF NOT EXISTS direction TEXT NOT NULL DEFAULT 'entrada';
     ALTER TABLE transfer_items ADD COLUMN IF NOT EXISTS code TEXT;
+    ALTER TABLE transfers ADD COLUMN IF NOT EXISTS seven_pending BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE transfers ADD COLUMN IF NOT EXISTS seven_done_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS transfers_date_idx ON transfers (transfer_date);
   `);
 }
@@ -53,10 +55,10 @@ function register(app, { wrap, bad, num, TZ }) {
     try {
       await client.query('BEGIN');
       const t = await client.query(
-        `INSERT INTO transfers (number, from_location, to_location, transfer_date, photo, photo_type, note, consumption_as_sale, direction)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, number, from_location, to_location, transfer_date, direction`,
+        `INSERT INTO transfers (number, from_location, to_location, transfer_date, photo, photo_type, note, consumption_as_sale, direction, seven_pending)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id, number, from_location, to_location, transfer_date, direction`,
         [String(b.number || '').trim() || null, String(b.from_location || '').trim() || null, String(b.to_location || '').trim() || null,
-          b.transfer_date, photo, photoType, String(b.note || '').trim() || null, consumptionAsSale, direction]);
+          b.transfer_date, photo, photoType, String(b.note || '').trim() || null, consumptionAsSale, direction, !!b.seven_pending]);
       const tr = t.rows[0];
       // Hora del movimiento: mediodía local del día de la hoja (o ahora si la hoja es de hoy)
       const when = await client.query(
@@ -114,14 +116,17 @@ function register(app, { wrap, bad, num, TZ }) {
       params.push(req.query.month + '-01');
       conds.push(`t.transfer_date >= $${params.length}::date AND t.transfer_date < ($${params.length}::date + INTERVAL '1 month')`);
     }
-    if (['entrada', 'salida'].includes(req.query.direction)) {
+    if (req.query.pending === '1') {
+      conds.length = 0; params.length = 0;
+      conds.push('t.seven_pending AND t.seven_done_at IS NULL');
+    } else if (['entrada', 'salida'].includes(req.query.direction)) {
       params.push(req.query.direction);
       conds.push(`t.direction = $${params.length}`);
     }
     const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
     const r = await pool.query(`
       SELECT t.id, t.number, t.from_location, t.to_location, to_char(t.transfer_date, 'YYYY-MM-DD') AS transfer_date,
-             t.note, t.consumption_as_sale, t.direction, (t.photo IS NOT NULL) AS has_photo,
+             t.note, t.consumption_as_sale, t.direction, (t.photo IS NOT NULL) AS has_photo, t.seven_pending, t.seven_done_at,
              COALESCE(json_agg(json_build_object('product_id', i.product_id, 'name', p.name, 'code', i.code, 'unit', i.unit,
                'requested', i.requested::float, 'delivered', i.delivered::float, 'returned', i.returned::float, 'consumed', i.consumed::float)
                ORDER BY i.id) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
@@ -137,6 +142,12 @@ function register(app, { wrap, bad, num, TZ }) {
     res.setHeader('Content-Type', r.rows[0].photo_type);
     res.setHeader('Cache-Control', 'private, max-age=86400');
     res.send(r.rows[0].photo);
+  }));
+
+  app.post('/api/transfers/:id/seven', wrap(async (req, res) => {
+    await pool.query('UPDATE transfers SET seven_pending = TRUE, seven_done_at = CASE WHEN $2 THEN now() ELSE NULL END WHERE id = $1',
+      [req.params.id, !!(req.body || {}).done]);
+    res.json({ ok: true });
   }));
 
   // Borrar la hoja también borra sus movimientos (ON DELETE CASCADE)

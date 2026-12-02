@@ -90,6 +90,7 @@ document.addEventListener('click', async (e) => {
 
 // ---------- Inicio ----------
 async function loadHome() {
+  loadSeven();
   await loadProducts();
   const month = today().slice(0, 7);
   const [rep, todayMovs] = await Promise.all([
@@ -301,16 +302,27 @@ function transferCards(list, withDelete = true) {
     const img = t.has_photo ? `<img src="${esc(t.photo_url || '/api/transfers/' + t.id + '/photo')}" data-photo="${t.id}" alt="Foto hoja ${esc(t.number)}" loading="lazy">` : '<div class="nophoto">Sin foto</div>';
     const items = t.items.map((i) => `${esc(i.name)}: ${fmtNum(i.delivered)}${i.returned ? ` (dev. ${fmtNum(i.returned)})` : ''}`).join(' · ');
     const route = [t.from_location, t.to_location].filter(Boolean).map(esc).join(' → ');
+    const seven = !t.seven_pending ? ''
+      : t.seven_done_at ? `<span class="tag seven-ok">SEVEN ✓</span><button class="small link" data-seven="${t.id}" data-done="0">Deshacer</button>`
+      : `<span class="tag seven-pend">Pendiente SEVEN</span><button class="small secondary" data-seven="${t.id}" data-done="1">Marcar hecho</button>`;
     return `<div class="tr-card">${img}<div>
       <div class="head"><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</strong>
         ${withDelete ? `<button class="small link" data-del-tr="${t.id}" aria-label="Borrar hoja">✕</button>` : ''}</div>
       <div class="meta"><span class="tag dir-${t.direction === 'salida' ? 'salida' : 'entrada'}">${t.direction === 'salida' ? 'Salida' : 'Entrada'}</span>
         <span>${esc(date)}${route ? ' · ' + route : ''}</span></div>
+      ${seven ? `<div class="meta seven">${seven}</div>` : ''}
       <div class="items">${items}</div>${t.note ? `<div class="items">${esc(t.note)}</div>` : ''}</div></div>`;
   }).join('');
 }
 
 document.addEventListener('click', async (e) => {
+  const sv = e.target.dataset && e.target.dataset.seven;
+  if (sv) {
+    await api('/api/transfers/' + sv + '/seven', { method: 'POST', body: { done: e.target.dataset.done === '1' } });
+    loadSeven();
+    if (!$('#tab-traspasos').classList.contains('hidden')) loadTransfers();
+    return;
+  }
   const ph = e.target.dataset && e.target.dataset.photo;
   if (ph) { $('#photoBig').src = e.target.src; $('#photoDialog').showModal(); return; }
   const del = e.target.dataset && e.target.dataset.delTr;
@@ -320,6 +332,19 @@ document.addEventListener('click', async (e) => {
   await loadProducts();
   loadTransfers();
 });
+
+// Traspasos que faltan por hacer en SEVEN (todos los meses), en Inicio
+async function loadSeven() {
+  const list = await api('/api/transfers?pending=1');
+  $('#sevenCard').classList.toggle('hidden', !list.length);
+  $('#sevenList').innerHTML = list.length ? `<div class="list">${list.slice().reverse().map((t) => {
+    const date = new Date(t.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+    const items = t.items.map((i) => `${fmtNum(i.delivered)} ${esc(i.name)}`).join(', ');
+    return `<div class="seven-row"><div><strong>${t.number ? 'No. ' + esc(t.number) : 'Sin número'}</strong>
+      <span class="muted"> · ${esc(date)}${t.to_location ? ' · ' + esc(t.to_location) : ''}</span><div class="muted">${items}</div></div>
+      <button class="small secondary" data-seven="${t.id}" data-done="1">Hecho</button></div>`;
+  }).join('')}</div>` : '';
+}
 
 async function loadTransfers() {
   const month = $('#trMonth').value || today().slice(0, 7);
@@ -430,7 +455,8 @@ $('#trForm').addEventListener('submit', async (e) => {
   try {
     await api('/api/transfers', { method: 'POST', body: {
       number: f.number.value, transfer_date: f.transfer_date.value, from_location: f.from_location.value, to_location: f.to_location.value,
-      note: f.note.value, consumption_as_sale: f.consumption_as_sale.checked, direction: trDir, photo: trPhotoData, items } });
+      note: f.note.value, consumption_as_sale: f.consumption_as_sale.checked, seven_pending: f.seven_pending.checked, direction: trDir, photo: trPhotoData, items } });
+    loadSeven();
     await loadProducts();
     closeTransferForm();
     $('#trMonth').value = f.transfer_date.value.slice(0, 7);

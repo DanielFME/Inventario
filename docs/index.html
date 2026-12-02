@@ -37,6 +37,11 @@
   <main>
     <section id="tab-inicio">
       <div class="stats" id="stats"></div>
+      <div class="card hidden" id="sevenCard">
+        <h2>Pendientes en SEVEN</h2>
+        <p class="hint">Traspasos que aún toca hacer en físico y en el sistema. Márcalos cuando estén listos.</p>
+        <div id="sevenList"></div>
+      </div>
       <div class="card" id="lowStockCard">
         <h2>Stock bajo</h2>
         <div id="lowStock"></div>
@@ -109,7 +114,7 @@
           </div>
           <div>
             <div class="row">
-              <label>No.<input name="number" inputmode="numeric"></label>
+              <label>No. hoja o comanda<input name="number" inputmode="numeric"></label>
               <label>Fecha<input type="date" name="transfer_date" required></label>
             </div>
             <div class="row">
@@ -127,6 +132,7 @@
         <button type="button" class="small secondary" id="trAddRow">+ Agregar artículo</button>
         <label class="check" id="consumoCheck"><input type="checkbox" name="consumption_as_sale" checked> Registrar el consumo como salida del inventario</label>
         <p class="hint">Si un artículo no existe, se crea solo.</p>
+        <label class="check"><input type="checkbox" name="seven_pending"> Pendiente de hacer en SEVEN</label>
         <label>Nota<input name="note" placeholder="Opcional"></label>
         <button type="submit">Guardar hoja</button>
         <p class="error" id="trError"></p>
