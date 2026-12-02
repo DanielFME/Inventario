@@ -113,6 +113,7 @@
       <button type="button" class="small link" data-delown="${x.id}" aria-label="Borrar">✕</button></li>`).join('')}</ul>` : '<p class="empty">No has anotado consumo este mes.</p>';
   }
   $('#ownMonth').addEventListener('change', load);
+  window.reloadPrivate = load;
 
   $('#tab-privado').addEventListener('click', async (e) => {
     const t = e.target.closest('button'); if (!t || !unlocked) return;

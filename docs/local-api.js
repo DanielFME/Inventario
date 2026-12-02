@@ -62,7 +62,7 @@
     for (const [category, names] of CATALOG) {
       for (const name of names) {
         if (have.has(key(name))) continue;
-        db.products.push({ id: db.nextP++, sku: null, name, category, unit: 'und', cost_price: 0, sale_price: 0, min_stock: 0, active: true, created_at: new Date().toISOString() });
+        db.products.push({ id: uid(), sku: null, name, category, unit: 'und', cost_price: 0, sale_price: 0, min_stock: 0, active: true, created_at: new Date().toISOString() });
         have.add(key(name));
       }
     }
@@ -80,7 +80,11 @@
     if (applyCatalog()) await idbPut('state', 'db', db);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   })();
-  const save = () => idbPut('state', 'db', db);
+  // Ids únicos entre equipos (para poder sincronizar sin choques)
+  let lastUid = 0;
+  const uid = () => { let v = Date.now() * 1000 + Math.floor(Math.random() * 1000); if (v <= lastUid) v = lastUid + 1; lastUid = v; return v; };
+  let afterSave = null;
+  const save = async () => { await idbPut('state', 'db', db); if (afterSave) afterSave(); };
 
   // Fotos: se guardan como Blob; para mostrarlas se crea una URL local
   const photoUrls = new Map();
@@ -166,9 +170,9 @@
     if (path === '/api/products' && method === 'GET')
       return db.products.filter((p) => p.active).map((p) => ({ ...p, stock: stockOf(p.id) })).sort((a, b) => a.name.localeCompare(b.name));
     if (path === '/api/products' && method === 'POST') {
-      const p = { id: db.nextP++, ...productFields(body), active: true, created_at: new Date().toISOString() };
+      const p = { id: uid(), ...productFields(body), active: true, created_at: new Date().toISOString() };
       db.products.push(p);
-      if (n(body.initial_stock) > 0) db.movements.push({ id: db.nextM++, product_id: p.id, type: 'entrada', quantity: n(body.initial_stock), unit_price: p.cost_price, note: 'Inventario inicial', occurred_at: new Date().toISOString() });
+      if (n(body.initial_stock) > 0) db.movements.push({ id: uid(), product_id: p.id, type: 'entrada', quantity: n(body.initial_stock), unit_price: p.cost_price, note: 'Inventario inicial', occurred_at: new Date().toISOString() });
       await save(); return p;
     }
     if ((m = path.match(/^\/api\/products\/(\d+)$/))) {
@@ -196,7 +200,7 @@
       const price = b.unit_price === '' || b.unit_price == null ? (b.type === 'salida' ? p.sale_price : b.type === 'entrada' ? p.cost_price : null) : n(b.unit_price);
       const occurred = b.occurred_at ? new Date(b.occurred_at) : new Date();
       if (isNaN(occurred)) err('Fecha inválida');
-      const mv = { id: db.nextM++, product_id: p.id, type: b.type, quantity: qty, unit_price: price, note: txt(b.note), occurred_at: occurred.toISOString() };
+      const mv = { id: uid(), product_id: p.id, type: b.type, quantity: qty, unit_price: price, note: txt(b.note), occurred_at: occurred.toISOString() };
       db.movements.push(mv); await save(); return mv;
     }
     if ((m = path.match(/^\/api\/movements\/(\d+)$/)) && method === 'DELETE') {
@@ -235,7 +239,7 @@
       if (draft && !b.photo && !(prev && prev.has_photo)) err('Agrega al menos un artículo, o toma la foto para completarla después');
       const dir = b.direction === 'salida' ? 'salida' : 'entrada';
       const consumptionAsSale = dir === 'entrada' && b.consumption_as_sale !== false;
-      const tid = prev ? prev.id : db.nextT;
+      const tid = prev ? prev.id : uid();
       const place = dir === 'entrada' ? (b.from_location ? ' de ' + b.from_location : '') : (b.to_location ? ' a ' + b.to_location : '');
       const label = `Traspaso${b.number ? ' No. ' + b.number : ''}${place}`;
       const [y, mo, d] = b.transfer_date.split('-').map(Number);
@@ -252,7 +256,7 @@
             || db.products.concat(newProducts).find((x) => x.active && x.name.toLowerCase() === txt(it.new_product_name).toLowerCase());
         if (!p && it.product_id) err('Producto no encontrado');
         if (!p) {
-          p = { id: db.nextP + newProducts.length, sku: code, name: txt(it.new_product_name), category: dir === 'entrada' ? txt(b.from_location) : null,
+          p = { id: uid(), sku: code, name: txt(it.new_product_name), category: dir === 'entrada' ? txt(b.from_location) : null,
             unit: txt(it.unit) || 'und', cost_price: 0, sale_price: 0, min_stock: 0, active: true, created_at: new Date().toISOString() };
           newProducts.push(p);
         }
@@ -276,10 +280,9 @@
       if (prev) {
         db.movements = db.movements.filter((x) => x.transfer_id !== tid);
         db.transfers = db.transfers.filter((t) => t.id !== tid);
-      } else db.nextT++;
-      db.nextP += newProducts.length;
+      }
       db.products.push(...newProducts);
-      for (const mv of newMovs) db.movements.push({ id: db.nextM++, ...mv });
+      for (const mv of newMovs) db.movements.push({ id: uid(), ...mv });
       db.transfers.push({ id: tid, direction: dir, number: txt(b.number), from_location: txt(b.from_location), to_location: txt(b.to_location),
         transfer_date: b.transfer_date, note: txt(b.note), consumption_as_sale: consumptionAsSale, has_photo: !!b.photo || !!(prev && prev.has_photo), items: tItems,
         created_at: prev ? prev.created_at : new Date().toISOString(), incomplete: draft,
@@ -340,8 +343,7 @@
       if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) err('Fecha inválida');
       db.closings = db.closings || [];
       const old = db.closings.find((c) => c.date === b.date);
-      if (!db.nextC) db.nextC = 1;
-      const id = old ? old.id : db.nextC++;
+      const id = old ? old.id : uid();
       const counts = (b.counts || []).filter((c) => c.counted !== '' && c.counted != null)
         .map((c) => ({ product_id: Number(c.product_id), name: (pById(c.product_id) || {}).name, expected: n(c.expected), counted: n(c.counted) }));
       if (counts.some((c) => !Number.isFinite(c.counted) || c.counted < 0)) err('Las cantidades contadas deben ser números positivos');
@@ -352,7 +354,7 @@
       if (b.adjust) {
         for (const c of counts) {
           const diff = c.counted - c.expected;
-          if (diff !== 0) db.movements.push({ id: db.nextM++, product_id: c.product_id, type: 'ajuste', quantity: diff, unit_price: null,
+          if (diff !== 0) db.movements.push({ id: uid(), product_id: c.product_id, type: 'ajuste', quantity: diff, unit_price: null,
             note: `Cierre del día ${b.date}: ${diff < 0 ? 'faltante' : 'sobrante'}`, occurred_at: ts.toISOString(), closing_id: id });
         }
       }
@@ -424,6 +426,30 @@
       try { return localStorage.getItem('inventario-last-backup'); } catch { return null; }
     },
     parseNdr,
+    sync: {
+      config: () => syncCfg(),
+      status: () => syncState,
+      // Conecta este equipo. Si la nube ya tiene datos y este equipo también, pide elegir.
+      async connect(repo, token) {
+        await ready;
+        repo = String(repo || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) err('Escribe el repositorio así: usuario/nombre');
+        token = String(token || '').trim();
+        if (!token) err('Pega el token');
+        const r = await gh('GET', `/repos/${repo}`, null, token);
+        if (!r.private) err('Ese repositorio es público. Debe ser privado para guardar tus datos.');
+        localStorage.setItem('inventario-sync', JSON.stringify({ repo, token, branch: r.default_branch || 'main' }));
+        const tree = await remoteTree();
+        const hasRemote = tree.some((t) => t.path === 'datos.json');
+        const hasLocal = db.movements.length > 0 || db.transfers.length > 0;
+        if (hasRemote && hasLocal) return { needsChoice: true };
+        await syncNow(hasRemote ? 'cloud' : 'local');
+        return { ok: true };
+      },
+      async choose(mode) { await ready; await syncNow(mode); },
+      async disconnect() { localStorage.removeItem('inventario-sync'); await idbDel('state', 'base'); setSync({ state: 'off' }); },
+      now: () => syncNow(),
+    },
     priv: {
       async status() { await ready; return { configured: !!(db.priv && db.priv.auth) }; },
       async setup(user, pass) {
@@ -463,10 +489,9 @@
         const qty = n(b.quantity); if (!(qty > 0)) err('La cantidad debe ser mayor que cero');
         if (!txt(b.person)) err('¿Quién te debe?');
         const price = b.price === '' || b.price == null ? (p.sale_price || 0) : n(b.price);
-        const mv = { id: db.nextM++, product_id: p.id, type: 'salida', quantity: qty, unit_price: price, note: 'Fiado', occurred_at: when(b.date), private: 'fiado' };
+        const mv = { id: uid(), product_id: p.id, type: 'salida', quantity: qty, unit_price: price, note: 'Fiado', occurred_at: when(b.date), private: 'fiado' };
         db.movements.push(mv);
-        db.priv.nextD = (db.priv.nextD || 1);
-        db.priv.debts.push({ id: db.priv.nextD++, person: txt(b.person), product_id: p.id, quantity: qty, price, date: b.date || dayStr(new Date()), note: txt(b.note), movement_id: mv.id, paid_at: null });
+        db.priv.debts.push({ id: uid(), person: txt(b.person), product_id: p.id, quantity: qty, price, date: b.date || dayStr(new Date()), note: txt(b.note), movement_id: mv.id, paid_at: null });
         await save();
       },
       async payDebts(ids, paid) {
@@ -485,7 +510,7 @@
         await ready;
         const p = pById(b.product_id); if (!p) err('Elige un producto de la lista');
         const qty = n(b.quantity); if (!(qty > 0)) err('La cantidad debe ser mayor que cero');
-        db.movements.push({ id: db.nextM++, product_id: p.id, type: 'salida', quantity: qty, unit_price: 0, note: 'Consumo propio', occurred_at: when(b.date), private: 'propio' });
+        db.movements.push({ id: uid(), product_id: p.id, type: 'salida', quantity: qty, unit_price: 0, note: 'Consumo propio', occurred_at: when(b.date), private: 'propio' });
         await save();
       },
       async payOwn(ids, paid) {
@@ -553,7 +578,6 @@
       const points = new Set(reports.map((r) => r.point));
       db.salesImports = db.salesImports || [];
       db.salesMap = db.salesMap || {};
-      db.nextI = db.nextI || 1;
       const old = db.salesImports.filter((im) => points.has(im.point) && im.from <= to && im.to >= from).map((im) => im.id);
       db.movements = db.movements.filter((m) => !(m.import_id && old.includes(m.import_id)));
       db.salesImports = db.salesImports.filter((im) => !old.includes(im.id));
@@ -567,7 +591,7 @@
       let count = 0, ignored = 0, created = 0, value = 0;
       const files = [];
       reports.forEach((r, ri) => {
-        const id = db.nextI++;
+        const id = uid();
         const [y, mo, d] = r.to.split('-').map(Number);
         const ts = r.to === dayStr(new Date()) ? new Date() : new Date(y, mo - 1, d, 21, 0);
         const label = r.from === r.to ? r.from.split('-').reverse().slice(0, 2).join('/') : `${r.from.split('-').reverse().slice(0, 2).join('/')}–${r.to.split('-').reverse().slice(0, 2).join('/')}`;
@@ -578,7 +602,7 @@
           if (c.create) {
             prod = db.products.find((x) => x.sku === l.code);
             if (!prod) {
-              prod = { id: db.nextP++, sku: l.code, name: titleCase(cleanName(l.name)), category: null, unit: 'und', cost_price: 0,
+              prod = { id: uid(), sku: l.code, name: titleCase(cleanName(l.name)), category: null, unit: 'und', cost_price: 0,
                 sale_price: l.qty ? Math.round(l.value / l.qty) : 0, min_stock: 0, active: true, created_at: new Date().toISOString() };
               db.products.push(prod); created++;
             }
@@ -588,7 +612,7 @@
           db.salesMap[l.code] = { product_id: prod.id, factor };
           const qty = l.qty * factor;
           if (!qty) return;
-          db.movements.push({ id: db.nextM++, product_id: prod.id, type: qty > 0 ? 'salida' : 'entrada', quantity: Math.abs(qty),
+          db.movements.push({ id: uid(), product_id: prod.id, type: qty > 0 ? 'salida' : 'entrada', quantity: Math.abs(qty),
             unit_price: l.value / qty, note: `Venta SEVEN ${label}${factor === 0.5 ? ' · media porción' : ''}`, occurred_at: ts.toISOString(), import_id: id });
           if (!prod.sale_price && factor === 1 && l.qty > 0) prod.sale_price = Math.round(l.value / l.qty);
           count++; value += l.value;
@@ -668,5 +692,140 @@
     const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 150000, hash: 'SHA-256' }, k, 256);
     return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
   }
+// ---------- Sincronización con un repositorio privado de GitHub ----------
+  // datos.json = todo el estado; fotos/<llave> = cada foto o archivo .ndr. Funciona sin internet y sincroniza al volver.
+  let syncState = { state: 'off' };
+  const setSync = (st) => { syncState = { ...syncState, ...st }; window.dispatchEvent(new CustomEvent('inventario-sync', { detail: syncState })); };
+  function syncCfg() { try { return JSON.parse(localStorage.getItem('inventario-sync') || 'null'); } catch { return null; } }
+  async function gh(method, path, body, token, accept) {
+    const cfg = syncCfg();
+    const r = await fetchOriginal('https://api.github.com' + path, { method, cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + (token || cfg.token), Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+    if (r.status === 401) err('El token no es válido o se venció. Crea uno nuevo y vuelve a conectar.', 401);
+    if (r.status === 403 || r.status === 404) {
+      if (method === 'GET' && /\/repos\/[^/]+\/[^/]+$/.test(path)) err('No encontré ese repositorio con ese token. Revisa el nombre y que el token tenga acceso a él.', r.status);
+      if (r.status === 403) err('El token no tiene permiso de escritura (Contents: Read and write).', 403);
+    }
+    if (!r.ok) { const e = new Error('GitHub respondió ' + r.status); e.status = r.status; throw e; }
+    return accept && accept.includes('raw') ? r.blob() : r.status === 204 ? null : r.json();
+  }
+  async function remoteTree() {
+    const cfg = syncCfg();
+    try { return (await gh('GET', `/repos/${cfg.repo}/git/trees/${encodeURIComponent(cfg.branch)}?recursive=1`)).tree || []; }
+    catch (e) { if (e.status === 409 || e.status === 404) return []; throw e; }
+  }
+  const bytesToB64 = (bytes) => { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
+  async function putFile(path, bytes, sha, message) {
+    const cfg = syncCfg();
+    return gh('PUT', `/repos/${cfg.repo}/contents/${path}`, { message, content: bytesToB64(bytes), branch: cfg.branch, ...(sha ? { sha } : {}) });
+  }
+  const photoPath = (k) => 'fotos/' + String(k).replace(/[^\w-]/g, '-') + '.bin';
+  const photoKeyOf = (path) => { const k = path.slice(6, -4); return /^\d+$/.test(k) ? Number(k) : k.replace(/^ndr-/, 'ndr:'); };
+
+  // Mezcla de tres vías por registro: base = lo último sincronizado
+  const COLS = ['products', 'movements', 'transfers', 'closings', 'salesImports'];
+  const J = (x) => JSON.stringify(x);
+  function mergeList(base, local, remote) {
+    const B = new Map((base || []).map((x) => [x.id, x])), L = new Map((local || []).map((x) => [x.id, x])), R = new Map((remote || []).map((x) => [x.id, x]));
+    const out = [];
+    for (const id of new Set([...L.keys(), ...R.keys()])) {
+      const b = B.get(id), l = L.get(id), r = R.get(id);
+      if (l && r) out.push(J(l) === J(r) || J(r) === J(b) ? l : J(l) === J(b) ? r : l);
+      else if (l) { if (!b || J(l) !== J(b)) out.push(l); }      // en la nube se borró: se borra, salvo que aquí haya cambiado
+      else if (r) { if (!b || J(r) !== J(b)) out.push(r); }      // aquí se borró: igual
+    }
+    return out.sort((a, c) => a.id - c.id);
+  }
+  const mergeVal = (b, l, r) => (J(l) !== J(b) ? l : r);
+  function mergeState(base, local, remote) {
+    base = base || {};
+    const m = { ...remote, ...local };
+    for (const c of COLS) m[c] = mergeList(base[c], local[c], remote[c]);
+    for (const k of ['salesMap', 'catalogVersion']) m[k] = mergeVal(base[k], local[k], remote[k]);
+    const bp = base.priv || {}, lp = local.priv || {}, rp = remote.priv || {};
+    if (local.priv || remote.priv) m.priv = { auth: mergeVal(bp.auth, lp.auth, rp.auth), debts: mergeList(bp.debts, lp.debts, rp.debts) };
+    if (m.priv && !m.priv.auth) delete m.priv.auth;
+    return m;
+  }
+
+  let syncing = null, again = false, syncTimer = null, retried = false;
+  async function syncNow(mode) {
+    const cfg = syncCfg();
+    if (!cfg) return;
+    if (syncing) { again = true; return syncing; }
+    if (!navigator.onLine) { setSync({ state: 'offline' }); return; }
+    syncing = (async () => {
+      setSync({ state: 'syncing' });
+      const tree = await remoteTree();
+      const remoteSha = (tree.find((t) => t.path === 'datos.json') || {}).sha || null;
+      const base = mode ? null : await idbGet('state', 'base');
+      let remote = null;
+      if (remoteSha) remote = base && base.sha === remoteSha ? base.state
+        : JSON.parse(await (await gh('GET', `/repos/${cfg.repo}/git/blobs/${remoteSha}`, null, null, 'application/vnd.github.raw+json')).text()).state;
+      let merged;
+      if (mode === 'cloud') merged = remote || db;
+      else if (mode === 'local' || !remote) merged = db;
+      else if (!base) merged = (db.movements.length || db.transfers.length) ? mergeState(null, db, remote) : remote;
+      else merged = mergeState(base.state, db, remote);
+      const changed = J(merged) !== J(db);
+      if (changed) { db = { ...emptyState(), ...merged }; await idbPut('state', 'db', db); }
+      let sha = remoteSha;
+      if (!remote || J(merged) !== J(remote)) {
+        const doc = { app: 'inventario', version: 1, updated_at: new Date().toISOString(), state: merged };
+        try {
+          const res = await putFile('datos.json', new TextEncoder().encode(J(doc)), remoteSha, 'Actualizar datos');
+          sha = res.content.sha;
+        } catch (e) {
+          // Otro equipo subió algo justo ahora: vuelve a mezclar
+          if ((e.status === 409 || e.status === 422) && !retried) { retried = true; syncing = null; return syncNow(); }
+          throw e;
+        }
+      }
+      retried = false;
+      await idbPut('state', 'base', { sha, state: merged });
+      // Fotos y archivos: sube los que faltan en la nube y baja los que faltan aquí
+      const remoteFiles = new Set(tree.filter((t) => t.path.startsWith('fotos/')).map((t) => t.path));
+      const shaOf = new Map(tree.filter((t) => t.path.startsWith('fotos/')).map((t) => [t.path, t.sha]));
+      const localKeys = await idbKeys('photos');
+      const localSet = new Set(localKeys.map(photoPath));
+      let up = 0, down = 0;
+      for (const k of localKeys) {
+        if (remoteFiles.has(photoPath(k))) continue;
+        const blob = await idbGet('photos', k);
+        await putFile(photoPath(k), new Uint8Array(await blob.arrayBuffer()), null, 'Foto');
+        up++;
+      }
+      for (const path of remoteFiles) {
+        if (localSet.has(path)) continue;
+        const blob = await gh('GET', `/repos/${cfg.repo}/git/blobs/${shaOf.get(path)}`, null, null, 'application/vnd.github.raw+json');
+        const k = photoKeyOf(path);
+        await idbPut('photos', k, new Blob([blob], { type: String(k).startsWith('ndr:') ? 'application/octet-stream' : 'image/jpeg' }));
+        down++;
+      }
+      setSync({ state: 'ok', at: new Date().toISOString(), error: null });
+      return { changed: changed || down > 0, up, down };
+    })();
+    try {
+      const r = await syncing;
+      if (r && r.changed) window.dispatchEvent(new CustomEvent('inventario-data-changed'));
+      return r;
+    } catch (e) {
+      setSync({ state: navigator.onLine ? 'error' : 'offline', error: e.message });
+      throw e;
+    } finally {
+      syncing = null;
+      if (again) { again = false; setTimeout(() => syncNow().catch(() => {}), 500); }
+    }
+  }
+  // Después de cada cambio, sincroniza a los 3 segundos; y cada 2 minutos mientras la app está abierta
+  afterSave = () => { if (!syncCfg()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow().catch(() => {}), 3000); };
+  ready.then(() => {
+    syncNow().catch(() => {});
+    setInterval(() => { if (!document.hidden) syncNow().catch(() => {}); }, 120000);
+  });
+  window.addEventListener('online', () => syncNow().catch(() => {}));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow().catch(() => {}); });
+
   const isManualSale = (m) => m.type === 'salida' && !m.transfer_id && !m.import_id && !m.closing_id && !m.private;
 })();

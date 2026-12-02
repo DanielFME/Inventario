@@ -64,3 +64,12 @@ Se abre manteniendo presionado el título **Inventario** (1 segundo). La primera
 - **Consumo propio:** lo que te comes. Descuenta del inventario pero no cuenta como venta. Muestra por pagar y pagado del mes a precio de venta, con "Pagué" por producto y "Pagué todo".
 
 La clave solo evita que alguien la vea de pasada: los datos viven en el celular sin cifrar y entran en el respaldo.
+
+## Sincronizar celular y PC
+
+En **Inicio → Sincronizar celular y PC** se conecta un repositorio **privado** de GitHub (por ejemplo `usuario/inventario-datos`) con un token *fine-grained* que solo tenga acceso a ese repositorio con permiso **Contents: Read and write**. El token queda guardado solo en ese equipo.
+
+- `datos.json` guarda todo el estado (productos, movimientos, hojas, cierres, ventas importadas y la sección privada); `fotos/` guarda las fotos y los archivos .ndr.
+- Sincroniza al abrir la app, 3 segundos después de cada cambio, cada 2 minutos y al volver el internet. Sin internet sigue funcionando igual.
+- La mezcla es por registro (de tres vías contra la última sincronización), así que cambios hechos en dos equipos a la vez no se pisan. Los ids nuevos son únicos entre equipos.
+- Al conectar un equipo que ya tiene datos mientras la nube también tiene, pide elegir con cuáles quedarse y descarga antes un respaldo.

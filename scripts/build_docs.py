@@ -21,12 +21,28 @@ html = patch(html, [
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">'''),
     ('    <button id="logout" class="link">Salir</button>\n', ''),
+    ('<strong id="brand">Inventario</strong>', '<strong id="brand">Inventario</strong><button type="button" id="syncChip" class="sync-chip hidden"></button>'),
     ('''      <div class="card">
         <h2>Movimientos de hoy</h2>
         <div id="todayMovs"></div>
       </div>''', '''      <div class="card">
         <h2>Movimientos de hoy</h2>
         <div id="todayMovs"></div>
+      </div>
+      <div class="card" id="syncCard">
+        <h2>Sincronizar celular y PC</h2>
+        <div id="syncOff">
+          <p class="hint" style="margin:0 0 12px">Guarda todo en un repositorio <b>privado</b> de tu GitHub para tener lo mismo en todos tus equipos. Sigue funcionando sin internet y sincroniza al volver. Necesitas el nombre del repositorio y un token (te explico cómo crearlos en el chat).</p>
+          <label>Repositorio<input id="syncRepoInput" placeholder="DanielFME/inventario-datos" autocapitalize="none" autocomplete="off"></label>
+          <label>Token<input id="syncToken" type="password" placeholder="github_pat_…" autocomplete="off"></label>
+          <button type="button" id="syncConnect">Conectar</button>
+          <p class="error" id="syncError"></p>
+        </div>
+        <div id="syncOn" class="hidden">
+          <p style="margin:0 0 4px">Conectado a <b id="syncRepo"></b></p>
+          <p class="hint" id="syncInfo" style="margin:0 0 12px"></p>
+          <div class="row"><button type="button" class="secondary" id="syncNow">Sincronizar ahora</button><button type="button" class="secondary" id="syncOffBtn">Desconectar</button></div>
+        </div>
       </div>
       <div class="card">
         <h2>Respaldo de tus datos</h2>
@@ -92,7 +108,17 @@ html = patch(html, [
     </section>
 
     <section id="tab-reporte" class="hidden">'''),
-    ('<dialog id="photoDialog"', '''<dialog id="pvDialog" class="pv-dialog"><form id="pvForm" method="dialog">
+    ('<dialog id="photoDialog"', '''<dialog id="syncChoice" class="pv-dialog"><div>
+  <h2>Este equipo ya tiene datos</h2>
+  <p class="hint">En la nube también hay datos. ¿Con cuáles te quedas? Antes de cambiar nada se descarga un respaldo de este equipo.</p>
+  <div class="choice-list">
+    <button type="button" data-mode="cloud"><b>Usar los de la nube</b><small>Recomendado si ya conectaste otro equipo. Reemplaza lo de este equipo.</small></button>
+    <button type="button" class="secondary" data-mode="local"><b>Subir los de este equipo</b><small>Reemplaza lo que hay en la nube con lo de aquí.</small></button>
+  </div>
+  <p class="error" id="syncChoiceError"></p>
+  <div class="actions"><button type="button" class="link" id="syncChoiceCancel">Cancelar</button></div>
+</div></dialog>
+<dialog id="pvDialog" class="pv-dialog"><form id="pvForm" method="dialog">
   <div class="pv-lock">🔒</div><h2 id="pvTitle">Privado</h2><p class="hint" id="pvHint"></p>
   <label id="pvOldWrap" class="hidden">Contraseña actual<input type="password" name="old" autocomplete="current-password"></label>
   <label>Usuario<input name="user" autocomplete="username" autocapitalize="none" required></label>
@@ -103,7 +129,7 @@ html = patch(html, [
 </form></dialog>
 <dialog id="photoDialog"'''),
     ('<dialog id="photoDialog"', '<dialog id="impDialog" class="imp-dialog"><div id="impBody"></div></dialog>\n<dialog id="photoDialog"'),
-    ('<script src="app.js"></script>', '<script src="local-api.js"></script>\n<script src="app.js"></script>\n<script src="import-sales.js"></script>\n<script src="private.js"></script>'),
+    ('<script src="app.js"></script>', '<script src="local-api.js"></script>\n<script src="app.js"></script>\n<script src="import-sales.js"></script>\n<script src="private.js"></script>\n<script src="sync.js"></script>'),
 ], 'html')
 open(DST + 'index.html', 'w').write(html)
 
@@ -125,6 +151,14 @@ css = open(SRC + 'styles.css').read() + '''
 .imp-warn { background: var(--field); border-radius: 12px; padding: 10px 12px; font-size: 14px; margin: 10px 0; }
 .imp-dialog .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
 .sf-month + .sf-month { margin-top: 14px; }
+#syncCard label { margin-bottom: 10px; }
+.sync-chip { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: none; background: var(--field); color: var(--muted); margin: 0 auto 0 10px; cursor: pointer; min-height: 0; box-shadow: none; font-weight: 500; }
+.sync-chip.ok { background: var(--in-bg); color: var(--in); }
+.sync-chip.error { background: var(--out-bg); color: var(--out); }
+.sync-chip.offline { background: color-mix(in srgb, #f59e0b 16%, transparent); color: #b45309; }
+.choice-list { display: grid; gap: 8px; margin-top: 12px; }
+.choice-list button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 12px 14px; height: auto; }
+.choice-list small { font-weight: 400; opacity: .8; font-size: 12.5px; }
 #brand { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
 .pv-dialog { width: min(380px, 92vw); }
 .pv-lock { font-size: 28px; text-align: center; }
