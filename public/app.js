@@ -176,7 +176,7 @@ function renderProducts() {
     if (!groups.has(c)) groups.set(c, []);
     groups.get(c).push(p);
   }
-  const ORDER = ['Gaseosas', 'Aguas', 'Cervezas', 'Bebidas', 'Lácteos', 'Quesos', 'Panadería', 'Frutas'];
+  const ORDER = ['Bebidas', 'Gaseosas', 'Aguas', 'Cervezas', 'Cervezas y licores', 'Lácteos', 'Quesos', 'Frutas', 'Panadería', 'Comidas', 'Mecato', 'Insumos'];
   const rank = (c) => (c === 'Sin categoría' ? 999 : ORDER.includes(c) ? ORDER.indexOf(c) : 100);
   const sortKey = (p) => p.name.toLowerCase().replace('media porción', '~');
   const sorted = [...groups.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
