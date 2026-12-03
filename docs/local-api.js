@@ -138,7 +138,7 @@
     for (const m of ms) {
       if (!days.has(m.day)) days.set(m.day, { day: m.day, movements: [], entradas: 0, salidas: 0, ajustes: 0, compras_valor: 0, ventas_valor: 0 });
       const d = days.get(m.day), v = m.quantity * (m.unit_price || 0);
-      d.movements.push(m);
+      if (!m.private) d.movements.push(m); else totals.movimientos--;
       if (m.type === 'entrada') { d.entradas += m.quantity; d.compras_valor += v; totals.entradas += m.quantity; totals.compras_valor += v; }
       if (m.type === 'salida') { d.salidas += m.quantity; d.ventas_valor += v; totals.salidas += m.quantity; totals.ventas_valor += v; }
       if (m.type === 'ajuste') { d.ajustes += m.quantity; totals.ajustes += m.quantity; }
@@ -193,7 +193,8 @@
 
     // Movimientos
     if (path === '/api/movements' && method === 'GET') {
-      let rows = db.movements.map(view);
+      // Lo privado (fiado y consumo propio) no se lista aquí: solo se ve dentro de Privado. Igual descuenta del inventario.
+      let rows = db.movements.filter((m) => !m.private).map(view);
       if (q.from) rows = rows.filter((r) => r.day >= q.from);
       if (q.to) rows = rows.filter((r) => r.day <= q.to);
       if (q.product_id) rows = rows.filter((r) => r.product_id === Number(q.product_id));
