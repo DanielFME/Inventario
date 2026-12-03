@@ -185,6 +185,12 @@ css = open(SRC + 'styles.css').read() + '''
 .choice-list { display: grid; gap: 8px; margin-top: 12px; }
 .choice-list button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 12px 14px; height: auto; }
 .choice-list small { font-weight: 400; opacity: .8; font-size: 12.5px; }
+.pick-panel { background: var(--field); border-radius: 12px; padding: 10px 12px; margin: -4px 0 12px; font-size: 14px; }
+.pick-panel p { margin: 0 0 8px; }
+.pick-panel .pk-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.pick-panel .row { gap: 8px; margin: 8px 0; }
+.pick-panel input { background: var(--surface); }
+.pick-panel summary { cursor: pointer; font-weight: 600; }
 .danger-fill { background: var(--out) !important; color: #fff !important; }
 #resetDialog .check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
 #resetDialog .check input { width: auto; }

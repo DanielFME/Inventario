@@ -115,8 +115,16 @@
   const n = (v, def = 0) => (v === undefined || v === null || v === '' ? def : Number(v));
   const txt = (v) => String(v ?? '').trim() || null;
 
+// Clave tolerante para nombres: sin tildes ni mayúsculas, sin "de/la/el...", sin plurales y sin importar el orden
+  const STOP_WORDS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'con', 'en', 'al', 'x']);
+  const nameTokens = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z0-9/]+/g, ' ').split(' ').filter((w) => w && !STOP_WORDS.has(w))
+    .map((w) => { if (w.length > 3) w = w.replace(/s$/, ''); if (w.length > 3) w = w.replace(/e$/, ''); return w.replace(/(.)\1+/g, '$1'); });
+  const nameKey = (s) => nameTokens(s).sort().join(' ');
   function productFields(b, id) {
     const name = txt(b.name); if (!name) err('El nombre es obligatorio');
+    const dup = db.products.find((p) => p.active && p.id !== id && nameKey(p.name) === nameKey(name));
+    if (dup) err(`Ya existe "${dup.name}". Usa ese producto en vez de crear otro.`);
     const sku = txt(b.sku);
     if (sku && db.products.some((p) => p.active && p.sku && p.sku.toLowerCase() === sku.toLowerCase() && p.id !== id)) err('Ya existe un producto con ese código');
     return { sku, name, category: txt(b.category), unit: txt(b.unit) || 'und', cost_price: n(b.cost_price), sale_price: n(b.sale_price), min_stock: n(b.min_stock) };
@@ -253,7 +261,7 @@
         const code = txt(it.code);
         let p = it.product_id ? pById(it.product_id)
           : (code && db.products.concat(newProducts).find((x) => x.sku && x.sku.toLowerCase() === code.toLowerCase()))
-            || db.products.concat(newProducts).find((x) => x.active && x.name.toLowerCase() === txt(it.new_product_name).toLowerCase());
+            || db.products.concat(newProducts).find((x) => x.active && nameKey(x.name) === nameKey(it.new_product_name));
         if (!p && it.product_id) err('Producto no encontrado');
         if (!p) {
           p = { id: uid(), sku: code, name: txt(it.new_product_name), category: dir === 'entrada' ? txt(b.from_location) : null,

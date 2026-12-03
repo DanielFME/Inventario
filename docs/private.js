@@ -108,7 +108,7 @@
       ${owe.length ? `<button type="button" class="small" data-payownall="${owe.map((x) => x.id).join(',')}">Pagué todo</button>` : ''}` : '';
     $('#ownList').innerHTML = d.own.length ? `<ul class="list">${[...owe, ...done].map((x) => `<li class="${x.paid_at ? 'paid' : ''}"><div class="grow"><span>${fmtNum(x.quantity)} ${esc(x.name)}</span>
       <small>${esc(dmy(x.date))}${x.paid_at ? ' · pagado el ' + esc(new Date(x.paid_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' })) : ''}</small></div>
-      <small>${fmtMoney(x.ref)}</small>
+      ${x.ref ? `<small>${fmtMoney(x.ref)}</small>` : `<button type="button" class="small link" data-setprice="${esc(x.name)}">Poner precio</button>`}
       ${x.paid_at ? `<button type="button" class="small link" data-unpayown="${x.id}">Deshacer</button>` : `<button type="button" class="small secondary" data-payown="${x.id}">Pagué</button>`}
       <button type="button" class="small link" data-delown="${x.id}" aria-label="Borrar">✕</button></li>`).join('')}</ul>` : '<p class="empty">No has anotado consumo este mes.</p>';
   }
@@ -125,6 +125,7 @@
     else if (ds.payown) await P.payOwn([Number(ds.payown)], true);
     else if (ds.unpayown) await P.payOwn([Number(ds.unpayown)], false);
     else if (ds.payownall) await P.payOwn(ds.payownall.split(',').map(Number), true);
+    else if (ds.setprice) { $('#ownForm').product.value = ds.setprice; ownPick.check(); $('#ownForm').scrollIntoView({ block: 'center' }); return; }
     else if (ds.delown) { if (!confirm('¿Borrar este registro? El producto vuelve al inventario.')) return; await P.delOwn(Number(ds.delown)); }
     else return;
     await loadProducts();
@@ -132,28 +133,85 @@
   });
 
   // Al elegir el producto se propone su precio de venta
-  $('#debtForm').product.addEventListener('change', (e) => {
-    const p = findProduct(e.target.value.trim());
-    if (p && p.sale_price) $('#debtForm').price.placeholder = fmtMoney(p.sale_price);
-  });
+  // Panel bajo el campo Producto: elegir entre parecidos, crear uno nuevo (sin repetir) o ponerle precio
+  function picker(form) {
+    const input = form.product;
+    const panel = document.createElement('div');
+    panel.className = 'pick-panel hidden';
+    input.closest('label').after(panel);
+    const close = () => { panel.classList.add('hidden'); panel.innerHTML = ''; };
+    const choose = (p) => { input.value = p.name; close(); check(); };
+    function check() {
+      const label = input.value.trim();
+      if (!label) { close(); return null; }
+      const p = findProduct(label);
+      if (p) {
+        if (input.value !== p.name) input.value = p.name;
+        if (form.price) form.price.placeholder = p.sale_price ? fmtMoney(p.sale_price) : 'Precio';
+        if (!p.sale_price) {
+          panel.innerHTML = `<p><b>${esc(p.name)}</b> no tiene precio. Ponlo para que se calcule el valor:</p>
+            <div class="row"><input type="number" class="pk-price" min="0" step="any" inputmode="decimal" placeholder="Precio de venta"><button type="button" class="small pk-saveprice">Guardar precio</button></div>
+            <p class="error pk-err"></p>`;
+          panel.classList.remove('hidden');
+          panel.querySelector('.pk-saveprice').onclick = async () => {
+            const v = Number(panel.querySelector('.pk-price').value);
+            if (!(v > 0)) { panel.querySelector('.pk-err').textContent = 'Escribe el precio'; return; }
+            try {
+              await api('/api/products/' + p.id, { method: 'PUT', body: { ...p, sale_price: v } });
+              await loadProducts(); close(); check(); load();
+            } catch (err) { panel.querySelector('.pk-err').textContent = err.message; }
+          };
+        } else close();
+        return p;
+      }
+      const similar = searchProducts(label).slice(0, 5);
+      panel.innerHTML = `${similar.length ? `<p>¿Es alguno de estos?</p><div class="pk-list">${similar.map((x) => `<button type="button" class="small secondary" data-pid="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : `<p>No encontré "${esc(label)}" en tus productos.</p>`}
+        <details class="pk-new"${similar.length ? '' : ' open'}><summary>＋ Crear producto nuevo</summary>
+          <div class="row"><input class="pk-name" value="${esc(label.charAt(0).toUpperCase() + label.slice(1))}" placeholder="Nombre"><input type="number" class="pk-price" min="0" step="any" inputmode="decimal" placeholder="Precio de venta"></div>
+          <button type="button" class="small pk-create">Crear y usar</button></details>
+        <p class="error pk-err"></p>`;
+      panel.classList.remove('hidden');
+      panel.querySelectorAll('[data-pid]').forEach((b) => { b.onclick = () => choose(products.find((x) => x.id === Number(b.dataset.pid))); });
+      panel.querySelector('.pk-create').onclick = async () => {
+        const name = panel.querySelector('.pk-name').value.trim();
+        const price = Number(panel.querySelector('.pk-price').value) || 0;
+        const errEl = panel.querySelector('.pk-err');
+        errEl.textContent = '';
+        // No repetir: si ya hay uno con el mismo nombre (sin tildes, plurales ni orden), se usa ese
+        const dup = products.find((x) => nameKey(x.name) === nameKey(name));
+        if (dup) { errEl.textContent = `Ya existe "${dup.name}". Lo elegí por ti.`; input.value = dup.name; setTimeout(check, 1200); return; }
+        try {
+          const np = await api('/api/products', { method: 'POST', body: { name, sale_price: price, unit: 'und', category: '' } });
+          await loadProducts();
+          choose(products.find((x) => x.id === np.id) || np);
+        } catch (err) { errEl.textContent = err.message; }
+      };
+      return null;
+    }
+    input.addEventListener('change', check);
+    input.addEventListener('blur', () => setTimeout(check, 150));
+    return { check, close };
+  }
+  const debtPick = picker($('#debtForm'));
+  const ownPick = picker($('#ownForm'));
   $('#debtForm').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target; $('#debtError').textContent = '';
     try {
-      const p = findProduct(f.product.value.trim());
-      if (!p) throw new Error('Elige un producto de la lista');
+      const p = debtPick.check();
+      if (!p) throw new Error('Elige uno de la lista de abajo o créalo');
       await P.addDebt({ person: f.person.value, product_id: p.id, quantity: f.quantity.value, price: f.price.value, date: f.date.value, note: f.note.value });
       const person = f.person.value, date = f.date.value;
-      f.reset(); f.person.value = person; f.date.value = date; f.quantity.value = 1;
+      f.reset(); f.person.value = person; f.date.value = date; f.quantity.value = 1; debtPick.close();
       await loadProducts(); load();
     } catch (err) { $('#debtError').textContent = err.message; }
   });
   $('#ownForm').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target; $('#ownError').textContent = '';
     try {
-      const p = findProduct(f.product.value.trim());
-      if (!p) throw new Error('Elige un producto de la lista');
+      const p = ownPick.check();
+      if (!p) throw new Error('Elige uno de la lista de abajo o créalo');
       await P.addOwn({ product_id: p.id, quantity: f.quantity.value, date: f.date.value });
-      const date = f.date.value; f.reset(); f.date.value = date; f.quantity.value = 1;
+      const date = f.date.value; f.reset(); f.date.value = date; f.quantity.value = 1; ownPick.close();
       await loadProducts(); load();
     } catch (err) { $('#ownError').textContent = err.message; }
   });

@@ -58,9 +58,38 @@ async function loadProducts() {
   const cats = [...new Set(products.map((p) => p.category).filter(Boolean))];
   $('#categoryList').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
 }
+// Clave tolerante para nombres: sin tildes ni mayúsculas, sin "de/la/el...", sin plurales y sin importar el orden
+const STOP_WORDS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'y', 'con', 'en', 'al', 'x']);
+const nameTokens = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  .replace(/[^a-z0-9/]+/g, ' ').split(' ').filter((w) => w && !STOP_WORDS.has(w))
+  .map((w) => { if (w.length > 3) w = w.replace(/s$/, ''); if (w.length > 3) w = w.replace(/e$/, ''); return w.replace(/(.)\1+/g, '$1'); });
+const nameKey = (s) => nameTokens(s).sort().join(' ');
 const productLabel = (p) => p.name;
-const findProduct = (label) => products.find((p) => productLabel(p) === label) ||
-  products.find((p) => p.name.toLowerCase() === label.trim().toLowerCase() || (p.sku && p.sku.toLowerCase() === label.trim().toLowerCase()));
+// Productos parecidos a lo escrito: primero los que tienen todas las palabras, luego los que tienen alguna
+function searchProducts(label) {
+  const q = nameTokens(label);
+  if (!q.length) return [];
+  const scored = products.map((p) => {
+    const t = nameTokens(p.name + ' ' + (p.sku || ''));
+    const hits = q.filter((w) => t.some((x) => x === w || x.startsWith(w) || (w.length > 3 && x.includes(w)))).length;
+    return { p, hits, all: hits === q.length };
+  }).filter((r) => r.hits > 0);
+  scored.sort((a, b) => b.all - a.all || b.hits - a.hits || a.p.name.length - b.p.name.length);
+  return scored.map((r) => r.p);
+}
+function findProduct(label) {
+  label = String(label || '').trim();
+  if (!label) return null;
+  const exact = products.find((p) => productLabel(p) === label || (p.sku && p.sku.toLowerCase() === label.toLowerCase()));
+  if (exact) return exact;
+  const k = nameKey(label);
+  const same = products.filter((p) => nameKey(p.name) === k);
+  if (same.length === 1) return same[0];
+  // Si solo un producto tiene todas las palabras escritas, es ese
+  const q = nameTokens(label);
+  const all = products.filter((p) => { const t = nameTokens(p.name); return q.every((w) => t.some((x) => x === w || x.startsWith(w))); });
+  return all.length === 1 ? all[0] : null;
+}
 
 function movTable(rows, { withDelete = false, withDate = true } = {}) {
   if (!rows.length) return '<p class="empty">Sin movimientos.</p>';
