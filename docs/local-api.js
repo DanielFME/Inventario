@@ -91,6 +91,11 @@
       if (ch) await idbPut('state', 'db', db);
       localStorage.setItem('mig-precios-nov-min10', '1');
     }
+    // Base para el pedido sugerido: ventas de noviembre 2026 en SEVEN (se puede cambiar subiendo otro archivo)
+    if (!db.orderBase) {
+      db.orderBase = { file: 'Ventas por cantidad noviembre 2026', from: '2026-11-01', to: '2026-11-30', qty: {"ALA001":88,"ALA004":64,"ALA007":37,"ALA022":74,"ALA050":90,"ALA058":35,"ALA059":77,"ALA062":26,"ALA063":30,"ALA080":7,"ALA103":11,"AVC011":26,"BCE007":93,"BCE009":8,"BCE010":39,"BCE014":164,"BCE030":22,"BHI001":349,"BHI003":41,"BHI008":150,"BHI011":506,"BHI014":15,"BHI018":5,"BHI021":41,"BHI022":22,"BHI023":69,"BHI028":22,"BHI031":151,"BHI050":3,"BLG011":1,"CCF003":129,"CCF004":46,"CCF010":54,"CCF016":24,"CCF017":1,"CCF018":39,"CCF022":40,"CCF023":123,"CCF024":50,"CCF025":15,"CCF028":24,"CCF031":14,"CCF035":35,"CCF036":33,"CCF039":29,"CCF056":66,"CCF063":15,"CCF064":16,"CCF065":17,"CCF066":14,"CCF067":31,"CCF068":34,"DED001":1,"DTE002":17,"DTE004":1,"DTE006":1,"DTE007":2,"DTE070":6,"DTE072":7,"DTE104":14,"ZA190":1,"ZC018":5,"ZC074":1,"ZD001":78,"ZD003":23,"ZD008":256,"ZD016":3,"ZD017":34,"ZD019":1,"ZD023":94,"ZD028":1,"ZD036":1,"ZD057":17,"ZD061":41,"ZD063":1,"ZD070":1,"ZD076":33,"ZD081":16,"ZD082":41,"ZD084":30,"ZD085":19,"ZD087":21,"ZD089":132,"ZD095":4,"ZD098":1,"ZD099":1,"ZD100":17,"ZD101":35,"ZD104":34,"ZD105":34,"ZD106":15,"ZD107":1,"ZD122":4,"ZD196":3,"ZD203":5,"ZD206":2,"ZE019":5,"ZJ002":1,"ZJ004":1,"ZJ022":6,"ZK001":47,"ZK002":105,"ZK007":428,"ZK008":4,"ZK022":224,"ZK023":308,"ZK025":100,"ZK027":36,"ZK028":61,"ZK029":57,"ZK043":151,"ZK056":13,"ZK251":1,"ZP145":31,"ZP218":114,"ZP302":7,"ZS077":1,"ZT120":19,"ZV280":9} };
+      await idbPut('state', 'db', db);
+    }
     if (applyCatalog()) await idbPut('state', 'db', db);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   })();
@@ -362,6 +367,24 @@
     if (path === '/api/closings' && method === 'GET') {
       return (db.closings || []).filter((c) => !q.month || c.date.slice(0, 7) === q.month).sort((a, b) => b.date.localeCompare(a.date));
     }
+    // Pedido sugerido: venta diaria del archivo base x días a cubrir, sin bajar del mínimo, menos lo que hay
+    if (path === '/api/order' && method === 'GET') {
+      const ob = db.orderBase; if (!ob) return { base: null, rows: [] };
+      const days = Math.max(1, Math.min(60, Number(q.days) || 7));
+      const span = Math.max(1, Math.round((new Date(ob.to) - new Date(ob.from)) / 864e5) + 1);
+      const rows = [];
+      for (const pr of db.products) {
+        if (!pr.active) continue;
+        const sold = Number(ob.qty[pr.sku]) || 0, stock = stockOf(pr.id), min = Number(pr.min_stock) || 0;
+        if (!sold && !min) continue;
+        const perDay = sold / span;
+        const target = Math.max(Math.ceil(perDay * days), sold ? min : 0);
+        const order = Math.ceil(target - Math.max(stock, 0));
+        if (order > 0) rows.push({ product_id: pr.id, name: pr.name, sku: pr.sku, unit: pr.unit, sold, perDay: Math.round(perDay * 10) / 10, stock, min, order });
+      }
+      rows.sort((a, b) => b.order - a.order || a.name.localeCompare(b.name, 'es'));
+      return { base: { file: ob.file, from: ob.from, to: ob.to, days: span }, days, rows };
+    }
     // Conteo rápido: deja el inventario igual a lo contado con ajustes
     if (path === '/api/count' && method === 'POST') {
       const when = new Date().toISOString();
@@ -505,6 +528,16 @@
       async choose(mode) { await ready; await syncNow(mode); },
       async disconnect() { localStorage.removeItem('inventario-sync'); await idbDel('state', 'base'); setSync({ state: 'off' }); },
       now: () => syncNow(),
+    },
+    async orderBaseFromNdr(buf, name) {
+      await ready;
+      const rep = parseNdr(buf, name);
+      if (!rep.from || !rep.to) err('No encontré las fechas del reporte');
+      const qty = {};
+      for (const l of rep.lines) if (l.qty) qty[l.code] = (qty[l.code] || 0) + l.qty;
+      db.orderBase = { file: name, from: rep.from, to: rep.to, qty };
+      await save();
+      return db.orderBase;
     },
     priv: {
       async status() { await ready; return { configured: !!(db.priv && db.priv.auth) }; },
@@ -813,7 +846,7 @@
     base = base || {};
     const m = { ...remote, ...local };
     for (const c of COLS) m[c] = mergeList(base[c], local[c], remote[c]);
-    for (const k of ['salesMap', 'catalogVersion']) m[k] = mergeVal(base[k], local[k], remote[k]);
+    for (const k of ['salesMap', 'catalogVersion', 'orderBase']) m[k] = mergeVal(base[k], local[k], remote[k]);
     const bp = base.priv || {}, lp = local.priv || {}, rp = remote.priv || {};
     if (local.priv || remote.priv) m.priv = { auth: mergeVal(bp.auth, lp.auth, rp.auth), debts: mergeList(bp.debts, lp.debts, rp.debts) };
     if (m.priv && !m.priv.auth) delete m.priv.auth;

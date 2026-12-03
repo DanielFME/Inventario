@@ -767,6 +767,59 @@ $('#clCsv').addEventListener('click', () => {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 });
 
+// ---------- Pedido sugerido (en Productos) ----------
+let orderDays = 7, lastOrder = null;
+async function loadOrder() {
+  $('#orderError').textContent = '';
+  const o = await api('/api/order?days=' + orderDays);
+  lastOrder = o;
+  const fmtD = (s) => new Date(s + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+  $('#orderBase').textContent = o.base ? `Según lo que se vendió del ${fmtD(o.base.from)} al ${fmtD(o.base.to)} (${o.base.days} días), menos lo que hay hoy. Nunca te deja por debajo del mínimo.` : 'Sube un archivo de ventas de SEVEN para calcular el pedido.';
+  $('#orderList').innerHTML = o.rows.length ? `<ul class="list">${o.rows.map((r) => `<li><div class="grow"><span>${esc(r.name)}</span>
+      <small>Vende ${fmtNum(r.perDay)}/día · hay ${fmtNum(r.stock)}</small></div><strong class="order-q">${fmtNum(r.order)} <small>${esc(r.unit)}</small></strong></li>`).join('')}</ul>`
+    : '<p class="empty">No hace falta pedir nada para esos días.</p>';
+  $('#orderSummary').textContent = o.rows.length ? `${o.rows.length} productos · ${fmtNum(o.rows.reduce((s, r) => s + r.order, 0))} unidades` : '';
+}
+function orderText() {
+  return `Pedido ${myPoint()} (${today()}, para ${orderDays} días)\n` + lastOrder.rows.map((r) => `${fmtNum(r.order)} ${r.unit} - ${r.name}${r.sku ? ' (' + r.sku + ')' : ''}`).join('\n');
+}
+$('#orderOpen').addEventListener('click', () => {
+  $('#countCard').classList.add('hidden'); $('#orderCard').classList.remove('hidden');
+  $('#productSearch').classList.add('hidden'); $('#productTable').classList.add('hidden'); $('#noPriceWarn').classList.add('hidden');
+  loadOrder();
+});
+$('#orderClose').addEventListener('click', () => { $('#orderCard').classList.add('hidden'); closeCount(); });
+$('#orderDays').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-d]'); if (!b) return;
+  orderDays = Number(b.dataset.d);
+  $$('#orderDays button').forEach((x) => x.classList.toggle('active', x === b));
+  loadOrder();
+});
+$('#orderCsv').addEventListener('click', () => {
+  if (!lastOrder || !lastOrder.rows.length) return;
+  const cell = (v) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const num = (v) => String(Math.round((Number(v) || 0) * 10) / 10).replace('.', ',');
+  const lines = ['Producto;Código;Unidad;Vende por día;Hay;Mínimo;Pedir'];
+  for (const r of lastOrder.rows) lines.push([cell(r.name), cell(r.sku), cell(r.unit), num(r.perDay), num(r.stock), num(r.min), num(r.order)].join(';'));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const el = document.createElement('a');
+  el.href = URL.createObjectURL(blob); el.download = `pedido-${today()}-${orderDays}dias.csv`;
+  document.body.appendChild(el); el.click();
+  setTimeout(() => { URL.revokeObjectURL(el.href); el.remove(); }, 1000);
+});
+$('#orderShare').addEventListener('click', async () => {
+  if (!lastOrder || !lastOrder.rows.length) return;
+  const text = orderText();
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+});
+$('#orderFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try { await window.localStore.orderBaseFromNdr(await f.arrayBuffer(), f.name); await loadOrder(); }
+  catch (err) { $('#orderError').textContent = err.message; }
+  e.target.value = '';
+});
+
 // ---------- Conteo rápido (en Productos) ----------
 const counted = new Map();
 function renderCount() {
@@ -806,7 +859,7 @@ $('#countList').addEventListener('input', (e) => {
 });
 $('#countSearch').addEventListener('input', renderCount);
 $('#countOpen').addEventListener('click', () => {
-  $('#countCard').classList.remove('hidden'); $('#productSearch').classList.add('hidden'); $('#productTable').classList.add('hidden'); $('#noPriceWarn').classList.add('hidden');
+  $('#orderCard').classList.add('hidden'); $('#countCard').classList.remove('hidden'); $('#productSearch').classList.add('hidden'); $('#productTable').classList.add('hidden'); $('#noPriceWarn').classList.add('hidden');
   $('#countOk').textContent = ''; renderCount(); $('#countSearch').focus();
 });
 function closeCount() {
