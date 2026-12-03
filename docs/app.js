@@ -693,82 +693,57 @@ $('#trForm').addEventListener('submit', async (e) => {
   } catch (err) { $('#trError').textContent = err.message; }
 });
 
-// ---------- Cierre del día (solo inventario) ----------
-let clData = null;
+// ---------- Cierre: lo que debe haber y lo pendiente en SEVEN ----------
+let clRows = [];
 
 async function loadClosing() {
-  const date = $('#clDate').value || today();
-  $('#clDate').value = date;
-  $('#clOk').textContent = ''; $('#clError').textContent = '';
-  clData = await api('/api/closing-data?date=' + date);
-  const saved = clData.closing;
-  const savedCount = new Map(saved ? saved.counts.map((c) => [c.product_id, c.counted]) : []);
-  $('#clSavedInfo').textContent = saved
-    ? `Guardado a las ${new Date(saved.saved_at).toLocaleTimeString('es-CO', { timeStyle: 'short' })}. Si lo guardas otra vez, se reemplaza.`
-    : '';
-  $('#clNote').value = saved ? saved.note || '' : '';
-  $('#clAdjust').checked = saved ? saved.adjusted : true;
-
-  const s = clData.sales;
-  $('#clSales').innerHTML = s.length ? `<ul class="list">${s.map((r) => `<li><span>${esc(r.name)}</span><strong>${fmtNum(r.quantity)} ${esc(r.unit)}</strong></li>`).join('')}</ul>`
-    : '<p class="empty">No hay ventas registradas este día.</p>';
-
-  $('#clCounts').innerHTML = clData.counts.length ? `<ul class="list count-list">${clData.counts.map((c) => `
-    <li data-pid="${c.product_id}" data-name="${esc((c.name + ' ' + (c.sku || '')).toLowerCase())}">
-      <div class="grow"><span>${esc(c.name)}</span><small>Debería haber ${fmtNum(c.expected)} ${esc(c.unit)}</small></div>
-      <span class="cl-diff"></span>
-      <input type="number" step="any" min="0" inputmode="decimal" class="cl-count" placeholder="—" aria-label="Conté de ${esc(c.name)}" value="${esc(savedCount.get(c.product_id) ?? '')}">
-    </li>`).join('')}</ul>`
-    : '<p class="empty">No hay productos con existencias.</p>';
-  $$('#clCounts .cl-count').forEach((i) => i.addEventListener('input', updateClosing));
-  updateClosing();
-}
-
-function closingNumbers() {
-  const counts = [];
-  let missingUnits = 0, extraUnits = 0, okCount = 0;
-  for (const li of $$('#clCounts li[data-pid]')) {
-    const c = clData.counts.find((x) => String(x.product_id) === li.dataset.pid);
-    const v = li.querySelector('.cl-count').value;
-    const cell = li.querySelector('.cl-diff');
-    cell.className = 'cl-diff';
-    if (v === '') { cell.textContent = ''; continue; }
-    const diff = Number(v) - c.expected;
-    counts.push({ product_id: c.product_id, expected: c.expected, counted: Number(v) });
-    if (diff < 0) { missingUnits += -diff; cell.classList.add('neg'); cell.textContent = `Faltan ${fmtNum(-diff)}`; }
-    else if (diff > 0) { extraUnits += diff; cell.classList.add('pos'); cell.textContent = `Sobran ${fmtNum(diff)}`; }
-    else { okCount++; cell.classList.add('ok'); cell.textContent = 'Bien'; }
+  await loadProducts();
+  const pend = await api('/api/transfers?pending=1');
+  // Por producto: cuánto falta pasar a SEVEN (salidas restan, entradas suman) y en qué comandas
+  const byP = new Map();
+  for (const t of pend) for (const i of t.items) {
+    const q = Number(i.delivered) || 0;
+    if (!q) continue;
+    const r = byP.get(i.product_id) || { qty: 0, refs: [] };
+    r.qty += t.direction === 'salida' ? -q : q;
+    r.refs.push(t.number ? 'No. ' + t.number : 'sin número');
+    byP.set(i.product_id, r);
   }
-  const unitsSold = clData.sales.reduce((a, r) => a + r.quantity, 0);
-  return { counts, missingUnits, extraUnits, okCount, unitsSold };
+  clRows = products.slice().sort((x, y) => x.name.localeCompare(y.name, 'es')).map((p) => {
+    const s = byP.get(p.id);
+    return { p, stock: Number(p.stock) || 0, seven: s ? s.qty : 0, refs: s ? [...new Set(s.refs)] : [] };
+  });
+  $('#clPendCard').classList.toggle('hidden', !pend.length);
+  $('#clPend').innerHTML = `<ul class="list">${pend.slice().reverse().map((t) => {
+    const date = new Date(t.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' });
+    return `<li><div class="grow"><span>${t.number ? 'No. ' + esc(t.number) : 'Sin número'} · ${esc(date)}</span>
+      <small>${t.direction === 'salida' ? 'Para ' + esc(t.to_location || '—') : 'De ' + esc(t.from_location || '—')}: ${t.items.map((i) => `${fmtNum(i.delivered)} ${esc(i.name)}`).join(', ')}</small></div></li>`;
+  }).join('')}</ul>`;
+  renderClosing();
 }
 
-function updateClosing() {
-  if (!clData) return;
-  const k = closingNumbers();
-  $('#clStats').innerHTML = [
-    ['Vendidas', fmtNum(k.unitsSold)],
-    ['Contados', `${k.counts.length}<small> / ${clData.counts.length}</small>`],
-    ['Faltan', fmtNum(k.missingUnits)],
-    ['Sobran', fmtNum(k.extraUnits)],
-  ].map(([l, v]) => `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div></div>`).join('');
+function renderClosing() {
+  const q = nameTokens($('#clSearch').value);
+  const hideZero = $('#clHideZero').checked;
+  const rows = clRows.filter((r) => (!hideZero || r.stock !== 0 || r.seven)
+    && (!q.length || q.every((w) => nameTokens(r.p.name + ' ' + (r.p.sku || '')).some((t) => t.startsWith(w)))));
+  $('#clList').innerHTML = rows.length ? `<ul class="list">${rows.map((r) => `<li>
+      <div class="grow"><span>${esc(r.p.name)}</span>${r.seven ? `<small><span class="tag seven-pend">SEVEN ${r.seven > 0 ? '+' : '−'}${fmtNum(Math.abs(r.seven))}</span> ${esc(r.refs.join(', '))}</small>` : ''}</div>
+      <strong class="${r.stock < 0 ? 'neg' : ''}">${fmtNum(r.stock)} ${esc(r.p.unit)}</strong></li>`).join('')}</ul>`
+    : '<p class="empty">No hay productos para mostrar.</p>';
 }
-$('#clDate').addEventListener('change', loadClosing);
-$('#clSearch').addEventListener('input', (e) => {
-  const q = e.target.value.trim().toLowerCase();
-  $$('#clCounts li[data-pid]').forEach((li) => li.classList.toggle('hidden', !!q && !li.dataset.name.includes(q)));
-});
-$('#clSave').addEventListener('click', async () => {
-  $('#clOk').textContent = ''; $('#clError').textContent = '';
-  const k = closingNumbers();
-  try {
-    await api('/api/closings', { method: 'POST', body: {
-      date: $('#clDate').value, units_sold: k.unitsSold, missing_units: k.missingUnits, extra_units: k.extraUnits,
-      adjust: $('#clAdjust').checked, counts: k.counts, note: $('#clNote').value } });
-    await loadProducts();
-    await loadClosing();
-    $('#clOk').textContent = 'Cierre guardado.' + ($('#clAdjust').checked && k.counts.length ? ' El inventario quedó igual a lo que contaste.' : '');
-  } catch (err) { $('#clError').textContent = err.message; }
+$('#clSearch').addEventListener('input', renderClosing);
+$('#clHideZero').addEventListener('change', renderClosing);
+$('#clCsv').addEventListener('click', () => {
+  const cell = (v) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const num = (v) => String(Math.round((Number(v) || 0) * 1000) / 1000).replace('.', ',');
+  const lines = ['Producto;Código;Unidad;Debe haber;Pendiente SEVEN;Comandas pendientes'];
+  for (const r of clRows) lines.push([cell(r.p.name), cell(r.p.sku), cell(r.p.unit), num(r.stock), r.seven ? num(r.seven) : '', cell(r.refs.join(', '))].join(';'));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `cierre-${today()}.csv`;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 });
 
 // ---------- Respaldo (versión local) ----------

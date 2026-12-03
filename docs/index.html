@@ -206,29 +206,21 @@
 
     <section id="tab-cierre" class="hidden">
       <div class="page-head">
-        <h1>Cierre del día</h1>
-        <input type="date" id="clDate" aria-label="Día del cierre">
+        <h1>Cierre</h1>
+        <button type="button" id="clCsv" class="small">Descargar lista</button>
       </div>
-      <p class="hint" id="clSavedInfo"></p>
-      <div class="stats" id="clStats"></div>
-      <div class="card">
-        <h2>Vendido hoy</h2>
-        <div id="clSales"></div>
+      <div class="card hidden" id="clPendCard">
+        <h2>Pendientes en SEVEN</h2>
+        <p class="hint">Estos traspasos ya cuentan aquí, pero aún no están en SEVEN.</p>
+        <div id="clPend"></div>
       </div>
       <div class="card">
         <div class="toolbar">
-          <h2>Conteo</h2>
+          <h2>Lo que debe haber</h2>
           <input id="clSearch" type="search" placeholder="Buscar">
         </div>
-        <p class="hint">Escribe lo que cuentas. Lo que dejes vacío no se cuenta.</p>
-        <div id="clCounts"></div>
-      </div>
-      <div class="card">
-        <label class="check"><input type="checkbox" id="clAdjust" checked> Dejar el inventario igual a lo que conté</label>
-        <label>Nota<input id="clNote" placeholder="Opcional"></label>
-        <button id="clSave" class="block">Guardar cierre</button>
-        <p class="ok" id="clOk"></p>
-        <p class="error" id="clError"></p>
+        <label class="check"><input type="checkbox" id="clHideZero" checked> Ocultar los que están en 0</label>
+        <div id="clList"></div>
       </div>
     </section>
 
