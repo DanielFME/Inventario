@@ -532,10 +532,25 @@
       },
       async data(month) {
         await ready;
+        // Lo que se anotó en $0 toma solo el precio actual del producto, en cuanto el producto tenga precio
+        let fixed = false;
+        for (const d of (db.priv && db.priv.debts) || []) {
+          const pr = pById(d.product_id);
+          if (!Number(d.price) && pr && Number(pr.sale_price)) {
+            d.price = Number(pr.sale_price); fixed = true;
+            const mv = db.movements.find((m) => m.id === d.movement_id);
+            if (mv && !Number(mv.unit_price)) mv.unit_price = d.price;
+          }
+        }
+        for (const m of db.movements) if (m.private === 'propio' && m.own_price != null && !Number(m.own_price)) {
+          const pr = pById(m.product_id);
+          if (pr && Number(pr.sale_price)) { m.own_price = Number(pr.sale_price); fixed = true; }
+        }
+        if (fixed) await save();
         const debts = ((db.priv && db.priv.debts) || []).map((d) => ({ ...d, name: (pById(d.product_id) || {}).name || '—' }))
           .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
         const own = db.movements.filter((m) => m.private === 'propio' && dayStr(new Date(m.occurred_at)).slice(0, 7) === month)
-          .map((m) => { const p = pById(m.product_id) || {}; return { id: m.id, date: dayStr(new Date(m.occurred_at)), name: p.name || '—', quantity: m.quantity, unit: p.unit, ref: m.quantity * (m.own_price ?? p.sale_price ?? 0), paid_at: m.paid_at || null }; })
+          .map((m) => { const p = pById(m.product_id) || {}; return { id: m.id, date: dayStr(new Date(m.occurred_at)), name: p.name || '—', quantity: m.quantity, unit: p.unit, ref: m.quantity * (Number(m.own_price) || Number(p.sale_price) || 0), paid_at: m.paid_at || null }; })
           .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
         return { debts, own, people: [...new Set(debts.map((d) => d.person))].sort((a, b) => a.localeCompare(b, 'es')) };
       },
@@ -575,7 +590,7 @@
           const p = pById(m.product_id) || {};
           m.paid_at = paid ? new Date().toISOString() : null;
           // Guarda el precio con el que pagó, por si después cambia el precio del producto
-          m.own_price = paid ? (m.own_price ?? p.sale_price ?? 0) : m.own_price;
+          m.own_price = paid ? (Number(m.own_price) || Number(p.sale_price) || 0) : m.own_price;
         }
         await save();
       },
