@@ -324,13 +324,13 @@ details.fold[open] > summary { margin-bottom: 14px; }
 body {
   background: radial-gradient(600px 420px at 95% -10%, rgba(198, 244, 50, .14), transparent 60%),
               radial-gradient(520px 420px at -25% 35%, rgba(109, 93, 252, .12), transparent 60%), var(--bg);
-  background-attachment: fixed; min-height: 100vh;
+  min-height: 100vh;
 }
 header > strong { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
 header > strong::after { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: middle; box-shadow: 0 0 10px var(--accent); animation: blink 2.4s infinite; }
 @keyframes blink { 50% { opacity: .25; } }
-.card, .stat, dialog { background: color-mix(in srgb, var(--surface) 86%, transparent); border: 1px solid var(--line); }
-.card, .stat { -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+/* Fondo sólido, sin desenfoque: en celulares el desenfoque en tarjetas largas (como la lista de productos) las deja en blanco */
+.card, .stat, dialog { background: var(--surface); border: 1px solid var(--line); }
 dialog { background: var(--surface); box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
 h1 { font-weight: 700; letter-spacing: -.03em; font-size: 28px; }
 h2 { font-weight: 600; text-transform: uppercase; font-size: 12px; letter-spacing: .12em; color: var(--muted); }
@@ -340,10 +340,10 @@ dialog h2, .sh-head h2 { text-transform: none; letter-spacing: -.01em; color: va
 .stats { grid-template-columns: 1fr 1fr; }
 .stat .label { text-transform: uppercase; font-size: 11px; letter-spacing: .1em; }
 .stat .value { font-size: clamp(24px, 7vw, 32px); font-weight: 600; overflow-wrap: anywhere; white-space: normal; }
-#stats .stat:first-child { grid-column: 1 / -1; background: linear-gradient(135deg, rgba(198, 244, 50, .12), color-mix(in srgb, var(--surface) 86%, transparent) 70%); border-color: rgba(198, 244, 50, .35); }
+#stats .stat:first-child { grid-column: 1 / -1; background: linear-gradient(135deg, #1d2614, var(--surface) 70%); border-color: rgba(198, 244, 50, .35); }
 #stats .stat:first-child .value { font-size: 44px; color: var(--accent); text-shadow: 0 0 24px rgba(198, 244, 50, .4); }
 #stats .stat:nth-child(4):last-child { grid-column: 1 / -1; }
-.card .stat { background: var(--field); border: none; backdrop-filter: none; }
+.card .stat { background: var(--field); border: none; }
 /* Botones */
 button, .button { border-radius: 14px; }
 button[type=submit]:not(.secondary):not(.link), button.block { box-shadow: 0 6px 22px -8px rgba(198, 244, 50, .55); }
@@ -396,5 +396,4 @@ main > section > *:nth-child(2) { animation-delay: .05s; } main > section > *:nt
 main > section > *:nth-child(4) { animation-delay: .15s; } main > section > *:nth-child(5) { animation-delay: .2s; }
 main > section > *:nth-child(n+6) { animation-delay: .25s; }
 dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
-.list li, .tr-row, .seven-row { animation: rise .35s ease-out both; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
