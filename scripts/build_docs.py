@@ -15,7 +15,7 @@ def patch(s, pairs, name):
 html = open(SRC + 'index.html').read()
 html = patch(html, [
     ('<title>Inventario</title>', '''<title>Inventario</title>
-<meta name="theme-color" content="#2563eb">
+<meta name="theme-color" content="#0b0d10">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -181,7 +181,7 @@ css = open(SRC + 'styles.css').read() + '''
 .sync-chip { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: none; background: var(--field); color: var(--muted); margin: 0 auto 0 10px; cursor: pointer; min-height: 0; box-shadow: none; font-weight: 500; }
 .sync-chip.ok { background: var(--in-bg); color: var(--in); }
 .sync-chip.error { background: var(--out-bg); color: var(--out); }
-.sync-chip.offline { background: color-mix(in srgb, #f59e0b 16%, transparent); color: #b45309; }
+.sync-chip.offline { background: var(--adj-bg); color: var(--adj); }
 .choice-list { display: grid; gap: 8px; margin-top: 12px; }
 .choice-list button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 12px 14px; height: auto; }
 .choice-list small { font-weight: 400; opacity: .8; font-size: 12.5px; }
@@ -191,7 +191,7 @@ css = open(SRC + 'styles.css').read() + '''
 .pick-panel .row { gap: 8px; margin: 8px 0; }
 .pick-panel input { background: var(--surface); }
 .pick-panel summary { cursor: pointer; font-weight: 600; }
-.danger-fill { background: var(--out) !important; color: #fff !important; }
+.danger-fill { background: var(--out) !important; color: #0b0d10 !important; }
 #resetDialog .check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; }
 #resetDialog .check input { width: auto; }
 #brand { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
