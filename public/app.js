@@ -350,6 +350,9 @@ function setTrDir(d) {
   $$('#trDir button').forEach((b) => b.classList.toggle('active', b.dataset.dir === d));
   $('#trDirHint').textContent = DIR_HINT[d];
   $('#trForm').classList.toggle('dir-salida', d === 'salida');
+  // Solo las salidas quedan pendientes en SEVEN: las entradas las hace el otro punto
+  f.seven_pending.closest('label').classList.toggle('hidden', d !== 'salida');
+  if (d !== 'salida') f.seven_pending.checked = false;
 }
 $$('#trDir button').forEach((b) => b.addEventListener('click', () => setTrDir(b.dataset.dir)));
 $$('#trFilter button').forEach((b) => b.addEventListener('click', () => {

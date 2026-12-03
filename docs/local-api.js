@@ -77,6 +77,8 @@
   const ready = (async () => {
     idb = await openDb();
     db = (await idbGet('state', 'db')) || emptyState();
+    // En SEVEN solo te toca hacer las salidas de tu punto; las entradas las hace el otro punto
+    for (const t of db.transfers || []) if (t.direction !== 'salida' && t.seven_pending) { t.seven_pending = false; t.seven_done_at = null; }
     if (applyCatalog()) await idbPut('state', 'db', db);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   })();
@@ -220,12 +222,12 @@
 
     // Traspasos
     if (path === '/api/transfers' && method === 'GET') {
-      const list = db.transfers.filter((t) => q.incomplete === '1' ? t.incomplete : q.pending === '1' ? (t.seven_pending && !t.seven_done_at)
+      const list = db.transfers.filter((t) => q.incomplete === '1' ? t.incomplete : q.pending === '1' ? (t.direction === 'salida' && t.seven_pending && !t.seven_done_at)
         : (!q.month || t.transfer_date.slice(0, 7) === q.month) && (!q.direction || t.direction === q.direction))
         .sort((a, b) => b.transfer_date.localeCompare(a.transfer_date) || b.id - a.id);
       return Promise.all(list.map(async (t) => {
         const url2 = t.has_photo ? await photoUrl(t.id) : null;
-        return { ...t, has_photo: !!url2, photo_url: url2, items: t.items.map((i) => ({ ...i, name: (pById(i.product_id) || {}).name })) };
+        return { ...t, seven_pending: t.direction === 'salida' && !!t.seven_pending, has_photo: !!url2, photo_url: url2, items: t.items.map((i) => ({ ...i, name: (pById(i.product_id) || {}).name })) };
       }));
     }
     if (path === '/api/frequent') {
@@ -294,7 +296,7 @@
       db.transfers.push({ id: tid, direction: dir, number: txt(b.number), from_location: txt(b.from_location), to_location: txt(b.to_location),
         transfer_date: b.transfer_date, note: txt(b.note), consumption_as_sale: consumptionAsSale, has_photo: !!b.photo || !!(prev && prev.has_photo), items: tItems,
         created_at: prev ? prev.created_at : new Date().toISOString(), incomplete: draft,
-        seven_pending: !!b.seven_pending, seven_done_at: b.seven_pending && prev ? prev.seven_done_at || null : null });
+        seven_pending: dir === 'salida' && !!b.seven_pending, seven_done_at: dir === 'salida' && b.seven_pending && prev ? prev.seven_done_at || null : null });
       await save();
       return { id: tid };
     }
@@ -302,6 +304,7 @@
     if ((m = path.match(/^\/api\/transfers\/(\d+)\/seven$/)) && method === 'POST') {
       const t = db.transfers.find((x) => x.id === Number(m[1]));
       if (!t) err('Hoja no encontrada');
+      if (t.direction !== 'salida') err('Las entradas las registra en SEVEN el otro punto');
       t.seven_pending = true;
       t.seven_done_at = body.done ? new Date().toISOString() : null;
       await save();
