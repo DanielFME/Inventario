@@ -290,22 +290,23 @@
         </div>
         <div class="stats" id="reportStats"></div>
       </div>
-      <div class="card">
-        <h2>Día a día</h2>
+      <details class="card fold" data-fold="dias" open>
+        <summary><h2>Día a día</h2></summary>
         <div id="reportDays"></div>
-      </div>
-      <div class="card">
-        <h2>Cierres del mes</h2>
+      </details>
+      <details class="card fold" data-fold="cierres">
+        <summary><h2>Cierres del mes</h2></summary>
         <div id="reportClosings"></div>
-      </div>
-      <div class="card">
-        <h2>Hojas de traspaso del mes</h2>
+      </details>
+      <details class="card fold" data-fold="hojas">
+        <summary><h2>Hojas de traspaso del mes</h2></summary>
         <div id="reportTransfers"></div>
-      </div>
-      <div class="card">
-        <h2>Resumen por producto</h2>
+      </details>
+      <details class="card fold" data-fold="resumen">
+        <summary><h2>Resumen por producto</h2><span class="fold-meta" id="reportProductsMeta"></span></summary>
+        <div class="fold-actions"><button type="button" class="small secondary" id="summaryCsv">Descargar resumen (Excel)</button></div>
         <div id="reportProducts"></div>
-      </div>
+      </details>
     </section>
   </main>
 </div>

@@ -230,11 +230,34 @@ $('#productForm').addEventListener('submit', async (e) => {
 
 // ---------- Reporte mensual ----------
 $('#reportMonth').addEventListener('change', loadReport);
+// Secciones del reporte que se pliegan; se recuerda cuáles dejaste abiertas
+for (const d of $$('details.fold')) {
+  try { const v = localStorage.getItem('fold-' + d.dataset.fold); if (v !== null) d.open = v === '1'; } catch { /* sin almacenamiento */ }
+  d.addEventListener('toggle', () => { try { localStorage.setItem('fold-' + d.dataset.fold, d.open ? '1' : '0'); } catch { /* sin almacenamiento */ } });
+}
+let lastReport = null;
+// Guarda el resumen por producto como archivo para Excel (separado por punto y coma, con tildes)
+$('#summaryCsv').addEventListener('click', () => {
+  if (!lastReport) return;
+  const { month, rep } = lastReport;
+  const cell = (v) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const num = (v) => String(Math.round((Number(v) || 0) * 1000) / 1000).replace('.', ',');
+  const lines = ['Producto;Unidad;Inicial;Entradas;Salidas;Ajustes;Final'];
+  for (const p of rep.products) lines.push([cell(p.name), cell(p.unit), num(p.inicial), num(p.entradas), num(p.salidas), num(p.ajustes), num(p.final)].join(';'));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `resumen-productos-${month}.csv`;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+});
+
 async function loadReport() {
   const month = $('#reportMonth').value || today().slice(0, 7);
   $('#reportMonth').value = month;
   $('#csvLink').href = '/api/report.csv?month=' + month;
   const rep = await api('/api/report?month=' + month);
+  lastReport = { month, rep };
+  $('#reportProductsMeta').textContent = rep.products.length ? `${rep.products.length} productos` : '';
   const t = rep.totals;
   $('#reportStats').innerHTML = [
     ['Movimientos', fmtNum(t.movimientos)],

@@ -315,6 +315,16 @@ button.danger { color: var(--out); }
 .draft-row small { color: var(--muted); font-size: 13px; }
 @media (max-width: 600px) { .quick-grid { grid-template-columns: 1fr 1fr; } }
 
+/* Secciones plegables del reporte */
+details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { margin: 0; flex: 1; }
+details.fold > summary::after { content: '›'; color: var(--muted); font-size: 20px; transition: transform .2s; }
+details.fold[open] > summary::after { transform: rotate(90deg); }
+details.fold[open] > summary { margin-bottom: 14px; }
+.fold-meta { color: var(--muted); font-size: 13px; }
+.fold-actions { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
 .file-btn { flex:0 0 auto; flex-direction:row; margin:0; min-width:0; cursor:pointer; }
 .file-btn input { display:none; }
 #backupBtn { flex:0 0 auto; }
