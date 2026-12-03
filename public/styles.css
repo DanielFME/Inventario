@@ -409,16 +409,3 @@ dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
   margin: 10px -6px 0; padding: 10px 12px; border-radius: 16px; background: var(--field); border: 1px solid var(--line); }
 @media (min-width: 721px) { .count-bar { bottom: 12px; } }
 .count-bar span { font-size: 13px; color: var(--muted); }
-
-/* Pedido sugerido */
-.order-days { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
-.order-days > span { font-size: 13px; color: var(--muted); }
-.order-q { color: var(--accent); font-size: 18px; }
-.order-q small { color: var(--muted); font-size: 12px; font-weight: 500; }
-.small-file { flex-direction: row; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 13px; cursor: pointer; }
-.small-file input { display: none; }
-.small-file .link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-#tab-productos .page-head .row { gap: 8px; }
-#tab-productos .page-head .row button { padding: 9px 13px; font-size: 14px; }
-.count-bar .row { flex-wrap: nowrap; gap: 8px; }
-.count-bar button { padding: 9px 14px; font-size: 14px; }
