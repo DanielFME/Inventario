@@ -79,6 +79,18 @@
     db = (await idbGet('state', 'db')) || emptyState();
     // En SEVEN solo te toca hacer las salidas de tu punto; las entradas las hace el otro punto
     for (const t of db.transfers || []) if (t.direction !== 'salida' && t.seven_pending) { t.seven_pending = false; t.seven_done_at = null; }
+    // Una sola vez por dispositivo: precios sacados de las ventas de noviembre en SEVEN (solo a los que no tenían)
+    // y mínimo de 10 a cada producto que no tenga mínimo
+    if (!localStorage.getItem('mig-precios-nov-min10')) {
+      const NOV = {"ALA001":3700,"ALA080":2500,"ZK002":5500,"CCF004":4400,"BCE030":9500,"ZP302":9700,"BCE007":5500,"BHI050":9000,"BCE009":4500,"BCE010":7500,"ZK008":5400,"CCF064":12000,"CCF065":12000,"CCF063":12000,"CCF066":12000,"CCF017":2300,"CCF018":6100,"BLG011":147000,"BHI023":3600,"CCF022":9200,"BHI014":3300,"ZJ004":6500,"CCF025":4200,"ZK056":8600,"CCF028":3900,"ZD063":6800,"CCF031":7900,"CCF035":6200,"CCF036":4500,"BHI031":11000,"ZD081":6800,"BHI018":4900,"ZD085":8700,"ZV280":26000,"CCF039":7000,"BHI021":6500,"ALA058":4100,"AVC003":5200};
+      let ch = false;
+      for (const pr of db.products || []) {
+        if (!Number(pr.sale_price) && NOV[pr.sku]) { pr.sale_price = NOV[pr.sku]; ch = true; }
+        if (!Number(pr.min_stock)) { pr.min_stock = 10; ch = true; }
+      }
+      if (ch) await idbPut('state', 'db', db);
+      localStorage.setItem('mig-precios-nov-min10', '1');
+    }
     if (applyCatalog()) await idbPut('state', 'db', db);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   })();
@@ -349,6 +361,19 @@
     }
     if (path === '/api/closings' && method === 'GET') {
       return (db.closings || []).filter((c) => !q.month || c.date.slice(0, 7) === q.month).sort((a, b) => b.date.localeCompare(a.date));
+    }
+    // Conteo rápido: deja el inventario igual a lo contado con ajustes
+    if (path === '/api/count' && method === 'POST') {
+      const when = new Date().toISOString();
+      let n2 = 0;
+      for (const c of body.counts || []) {
+        const pr = pById(c.product_id), counted = Number(c.counted);
+        if (!pr || !Number.isFinite(counted) || counted < 0) continue;
+        const diff = Math.round((counted - stockOf(pr.id)) * 1000) / 1000;
+        if (diff) { db.movements.push({ id: uid(), product_id: pr.id, type: 'ajuste', quantity: diff, unit_price: null, note: `Conteo rápido: ${diff < 0 ? 'faltante' : 'sobrante'}`, occurred_at: when }); n2++; }
+      }
+      await save();
+      return { adjusted: n2 };
     }
     if (path === '/api/closings' && method === 'POST') {
       const b = body;

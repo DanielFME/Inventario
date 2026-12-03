@@ -119,6 +119,7 @@
               <label>Para<input name="to_location" list="locList" placeholder="Ej. Tennis"></label>
               <datalist id="locList"></datalist>
             </div>
+            <div class="point-chips" id="trPoints"></div>
           </div>
         </div>
         <div class="quick-head"><h3>Toca para sumar</h3><span class="hint" id="trQuickTotal"></span></div>
@@ -173,7 +174,15 @@
     <section id="tab-productos" class="hidden">
       <div class="page-head">
         <h1>Productos</h1>
-        <button id="newProduct">+ Nuevo producto</button>
+        <div class="row"><button type="button" id="countOpen" class="secondary">Conteo rápido</button><button id="newProduct">+ Nuevo producto</button></div>
+      </div>
+      <div class="card hidden" id="countCard">
+        <div class="toolbar"><h2>Conteo rápido</h2><button type="button" class="small secondary" id="countClose">Cerrar</button></div>
+        <p class="hint">Escribe lo que hay en físico. Lo que dejes vacío no se toca. Al guardar, el inventario queda igual a lo que contaste.</p>
+        <input id="countSearch" type="search" placeholder="Buscar producto">
+        <div id="countList"></div>
+        <div class="count-bar"><span id="countSummary">Nada contado aún</span><button type="button" id="countSave" disabled>Guardar conteo</button></div>
+        <p class="ok" id="countOk"></p><p class="error" id="countError"></p>
       </div>
       <input id="productSearch" type="search" placeholder="Buscar producto" class="search">
       <p class="warn hidden" id="noPriceWarn"></p>

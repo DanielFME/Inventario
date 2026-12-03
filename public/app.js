@@ -337,6 +337,23 @@ const DIR_HINT = {
 // Tu punto de venta (se recuerda el último que usaste de tu lado)
 const myPoint = () => { try { return localStorage.getItem('mi-punto') || 'Tennis'; } catch { return 'Tennis'; } };
 let trEditing = null;
+// Puntos del club: se tocan en vez de escribirlos
+const CLUB_POINTS = ['Terraza del Parque', 'Terraza del Lago', 'Hoyo 9', 'Fútbol', 'Punto Verde', 'Billares', 'Piscina', 'Turcos caballeros', 'Turcos damas', 'Refugio de golf', 'Eventos'];
+function renderPoints() {
+  const f = $('#trForm');
+  const field = trDir === 'salida' ? f.to_location : f.from_location;
+  $('#trPoints').innerHTML = `<span class="hint">${trDir === 'salida' ? 'Para' : 'De'}:</span>` + CLUB_POINTS.map((p) =>
+    `<button type="button" class="pt${field.value === p ? ' on' : ''}" data-point="${esc(p)}">${esc(p)}</button>`).join('');
+}
+$('#trPoints').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-point]'); if (!b) return;
+  const f = $('#trForm');
+  (trDir === 'salida' ? f.to_location : f.from_location).value = b.dataset.point;
+  (trDir === 'salida' ? f.from_location : f.to_location).value ||= myPoint();
+  renderPoints();
+});
+['from_location', 'to_location'].forEach((n) => $('#trForm')[n].addEventListener('input', renderPoints));
+
 function setTrDir(d) {
   const f = $('#trForm');
   const own = myPoint();
@@ -353,6 +370,7 @@ function setTrDir(d) {
   // Solo las salidas quedan pendientes en SEVEN: las entradas las hace el otro punto
   f.seven_pending.closest('label').classList.toggle('hidden', d !== 'salida');
   if (d !== 'salida') f.seven_pending.checked = false;
+  renderPoints();
 }
 $$('#trDir button').forEach((b) => b.addEventListener('click', () => setTrDir(b.dataset.dir)));
 $$('#trFilter button').forEach((b) => b.addEventListener('click', () => {
@@ -507,7 +525,7 @@ async function loadTransfers() {
   const list = await api('/api/transfers?month=' + month + (trFilter ? '&direction=' + trFilter : ''));
   $('#trList').innerHTML = transferCards(list);
   const locs = [...new Set(list.flatMap((t) => [t.from_location, t.to_location]).filter(Boolean))];
-  $('#locList').innerHTML = locs.map((l) => `<option value="${esc(l)}">`).join('');
+  $('#locList').innerHTML = [...new Set([...CLUB_POINTS, ...locs])].map((l) => `<option value="${esc(l)}">`).join('');
 }
 $('#trMonth').addEventListener('change', loadTransfers);
 
@@ -748,6 +766,66 @@ $('#clCsv').addEventListener('click', () => {
   a.href = URL.createObjectURL(blob); a.download = `cierre-${today()}.csv`;
   document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+});
+
+// ---------- Conteo rápido (en Productos) ----------
+const counted = new Map();
+function renderCount() {
+  const q = nameTokens($('#countSearch').value);
+  const list = products.filter((p) => !q.length || q.every((w) => nameTokens(p.name + ' ' + (p.sku || '')).some((t) => t.startsWith(w))))
+    .sort((x, y) => x.name.localeCompare(y.name, 'es'));
+  $('#countList').innerHTML = list.length ? `<ul class="list count-list">${list.map((p) => {
+    const v = counted.get(p.id);
+    return `<li data-pid="${p.id}"><div class="grow"><span>${esc(p.name)}</span><small>Debería haber ${fmtNum(p.stock)} ${esc(p.unit)}</small></div>
+      <span class="cl-diff"></span>
+      <input type="number" step="any" min="0" inputmode="decimal" class="cl-count" placeholder="—" aria-label="Hay de ${esc(p.name)}" value="${v ?? ''}"></li>`;
+  }).join('')}</ul>` : '<p class="empty">No encontré ese producto.</p>';
+  $$('#countList li').forEach(countDiff);
+  countSummary();
+}
+function countDiff(li) {
+  const p = products.find((x) => x.id === Number(li.dataset.pid));
+  const v = counted.get(p.id), cell = li.querySelector('.cl-diff');
+  cell.className = 'cl-diff';
+  if (v == null) { cell.textContent = ''; return; }
+  const diff = Math.round((v - p.stock) * 1000) / 1000;
+  if (diff < 0) { cell.classList.add('neg'); cell.textContent = `Faltan ${fmtNum(-diff)}`; }
+  else if (diff > 0) { cell.classList.add('pos'); cell.textContent = `Sobran ${fmtNum(diff)}`; }
+  else { cell.classList.add('ok'); cell.textContent = 'Bien'; }
+}
+function countSummary() {
+  let off = 0;
+  for (const [id, v] of counted) { const p = products.find((x) => x.id === id); if (p && v !== p.stock) off++; }
+  $('#countSummary').textContent = counted.size ? `${counted.size} contados · ${off} con diferencia` : 'Nada contado aún';
+  $('#countSave').disabled = !counted.size;
+}
+$('#countList').addEventListener('input', (e) => {
+  const li = e.target.closest('li[data-pid]'); if (!li) return;
+  const v = e.target.value;
+  if (v === '' || !(Number(v) >= 0)) counted.delete(Number(li.dataset.pid)); else counted.set(Number(li.dataset.pid), Number(v));
+  countDiff(li); countSummary();
+});
+$('#countSearch').addEventListener('input', renderCount);
+$('#countOpen').addEventListener('click', () => {
+  $('#countCard').classList.remove('hidden'); $('#productSearch').classList.add('hidden'); $('#productTable').classList.add('hidden'); $('#noPriceWarn').classList.add('hidden');
+  $('#countOk').textContent = ''; renderCount(); $('#countSearch').focus();
+});
+function closeCount() {
+  $('#countCard').classList.add('hidden'); $('#productSearch').classList.remove('hidden'); $('#productTable').classList.remove('hidden');
+  renderProducts();
+}
+$('#countClose').addEventListener('click', () => {
+  if (counted.size && !confirm('Tienes productos contados sin guardar. ¿Cerrar igual?')) return;
+  counted.clear(); closeCount();
+});
+$('#countSave').addEventListener('click', async () => {
+  $('#countError').textContent = '';
+  try {
+    const r = await api('/api/count', { method: 'POST', body: { counts: [...counted].map(([product_id, c]) => ({ product_id, counted: c })) } });
+    const n = counted.size; counted.clear();
+    await loadProducts(); renderCount();
+    $('#countOk').textContent = `Listo: ${n} productos contados, ${r.adjusted} ajustados.`;
+  } catch (err) { $('#countError').textContent = err.message; }
 });
 
 // ---------- Inicio de la app ----------

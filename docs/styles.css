@@ -398,6 +398,18 @@ main > section > *:nth-child(n+6) { animation-delay: .25s; }
 dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
 
+/* Puntos del club como botones */
+.point-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 12px; }
+.point-chips .hint { margin: 0 4px 0 0; }
+.point-chips .pt { padding: 6px 11px; font-size: 13px; border-radius: 99px; background: var(--field); color: var(--ink); border: 1px solid var(--line); font-weight: 500; box-shadow: none; }
+.point-chips .pt.on { background: var(--accent); color: var(--on-primary); border-color: var(--accent); }
+/* Conteo rápido */
+#countSearch { margin-bottom: 8px; }
+.count-bar { position: sticky; bottom: calc(96px + env(safe-area-inset-bottom)); display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 10px -6px 0; padding: 10px 12px; border-radius: 16px; background: var(--field); border: 1px solid var(--line); }
+@media (min-width: 721px) { .count-bar { bottom: 12px; } }
+.count-bar span { font-size: 13px; color: var(--muted); }
+
 .file-btn { flex:0 0 auto; flex-direction:row; margin:0; min-width:0; cursor:pointer; }
 .file-btn input { display:none; }
 #backupBtn { flex:0 0 auto; }
