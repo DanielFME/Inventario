@@ -297,7 +297,6 @@ function setTrDir(d) {
   loadQuick();
   $$('#trDir button').forEach((b) => b.classList.toggle('active', b.dataset.dir === d));
   $('#trDirHint').textContent = DIR_HINT[d];
-  $('#consumoCheck').classList.toggle('hidden', d !== 'entrada');
   $('#trForm').classList.toggle('dir-salida', d === 'salida');
 }
 $$('#trDir button').forEach((b) => b.addEventListener('click', () => setTrDir(b.dataset.dir)));
@@ -491,7 +490,6 @@ function openTransferForm(dir = 'entrada', existing = null) {
     for (const k of ['number', 'from_location', 'to_location', 'note']) f[k].value = existing[k] || '';
     f.transfer_date.value = existing.transfer_date;
     f.seven_pending.checked = !!existing.seven_pending;
-    f.consumption_as_sale.checked = existing.consumption_as_sale !== false;
     existing.items.forEach((it) => trRow(it));
     setTrDir(existing.direction === 'salida' ? 'salida' : 'entrada');
   } else {
@@ -634,7 +632,7 @@ $('#trForm').addEventListener('submit', async (e) => {
     if (own) try { localStorage.setItem('mi-punto', own); } catch { /* sin almacenamiento */ }
     await api('/api/transfers' + (trEditing ? '/' + trEditing : ''), { method: trEditing ? 'PUT' : 'POST', body: {
       number: f.number.value, transfer_date: f.transfer_date.value, from_location: f.from_location.value, to_location: f.to_location.value,
-      note: f.note.value, consumption_as_sale: f.consumption_as_sale.checked, seven_pending: f.seven_pending.checked, direction: trDir, photo: trPhotoData, items } });
+      note: f.note.value, seven_pending: f.seven_pending.checked, direction: trDir, photo: trPhotoData, items } });
     loadSeven();
     loadDrafts();
     await loadProducts();

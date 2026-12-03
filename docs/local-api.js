@@ -238,7 +238,7 @@
       const draft = !items.length;
       if (draft && !b.photo && !(prev && prev.has_photo)) err('Agrega al menos un artículo, o toma la foto para completarla después');
       const dir = b.direction === 'salida' ? 'salida' : 'entrada';
-      const consumptionAsSale = dir === 'entrada' && b.consumption_as_sale !== false;
+      const consumptionAsSale = false; // las ventas entran solo por los archivos de SEVEN
       const tid = prev ? prev.id : uid();
       const place = dir === 'entrada' ? (b.from_location ? ' de ' + b.from_location : '') : (b.to_location ? ' a ' + b.to_location : '');
       const label = `Traspaso${b.number ? ' No. ' + b.number : ''}${place}`;

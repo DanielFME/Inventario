@@ -50,7 +50,7 @@ function register(app, { wrap, bad, num, TZ }) {
     if (!items.length) throw bad('Agrega al menos un artículo');
     const [photo, photoType] = decodePhoto(b.photo);
     const direction = b.direction === 'salida' ? 'salida' : 'entrada';
-    const consumptionAsSale = direction === 'entrada' && b.consumption_as_sale !== false;
+    const consumptionAsSale = false; // las ventas entran solo por los archivos de SEVEN
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
