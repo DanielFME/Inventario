@@ -514,6 +514,90 @@
       async disconnect() { localStorage.removeItem('inventario-sync'); await idbDel('state', 'base'); setSync({ state: 'off' }); },
       now: () => syncNow(),
     },
+    // Revisión de datos: repetidos, fechas raras, negativos y cosas que no cuadran. No cambia nada.
+    async audit() {
+      await ready;
+      const out = [];
+      const add = (level, title, detail, ref) => out.push({ level, title, detail, ref: ref || null });
+      const today = dayStr(new Date());
+      const fmt = (d) => new Date(d + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
+      const pname = (id) => (pById(id) || {}).name || 'producto borrado';
+      const trLabel = (t) => `${t.direction === 'salida' ? 'Salida' : 'Entrada'} ${t.number ? 'No. ' + t.number : 'sin número'} (${fmt(t.transfer_date)})`;
+      const countDay = db.movements.filter((m) => /^Inventario inicial \(toma física/.test(m.note || '')).map((m) => dayStr(new Date(m.occurred_at))).sort()[0] || null;
+      // 1. Hojas con el mismo número
+      const byNum = new Map();
+      for (const t of db.transfers) if (t.number) { const k = t.direction + '|' + t.number; byNum.set(k, (byNum.get(k) || []).concat(t)); }
+      for (const ts of byNum.values()) if (ts.length > 1)
+        add('error', `Hoja No. ${ts[0].number} repetida ${ts.length} veces`, ts.map((t) => `${fmt(t.transfer_date)}: ${t.items.map((i) => `${i.delivered} ${pname(i.product_id)}`).join(', ') || 'sin productos'}`).join(' · '), { transfer: ts[0].id });
+      // 2. Hojas iguales (mismo día, misma ruta y mismos productos) aunque no tengan número
+      const bySig = new Map();
+      for (const t of db.transfers) {
+        if (!t.items.length) continue;
+        const k = J([t.direction, t.transfer_date, t.from_location, t.to_location, t.items.map((i) => [i.product_id, i.delivered, i.returned]).sort()]);
+        bySig.set(k, (bySig.get(k) || []).concat(t));
+      }
+      for (const ts of bySig.values()) if (ts.length > 1 && !(ts.every((t) => t.number) && new Set(ts.map((t) => t.number)).size === ts.length))
+        add('error', `${ts.length} hojas idénticas el ${fmt(ts[0].transfer_date)}`, ts.map(trLabel).join(' · '), { transfer: ts[0].id });
+      for (const t of db.transfers) {
+        // 3. Fechas raras
+        if (t.transfer_date > today) add('error', `Hoja con fecha futura`, trLabel(t), { transfer: t.id });
+        else if (countDay && t.transfer_date < countDay) add('warn', `Hoja con fecha antes del conteo (${fmt(countDay)})`, trLabel(t) + '. Cambia lo que había, pero es de antes del conteo: revisa la fecha.', { transfer: t.id });
+        const made = t.created_at ? dayStr(new Date(t.created_at)) : null;
+        if (made && Math.abs(new Date(made) - new Date(t.transfer_date)) > 20 * 864e5) add('warn', 'Fecha de la hoja muy lejos del día en que se guardó', `${trLabel(t)}, guardada el ${fmt(made)}`, { transfer: t.id });
+        // 4. Por completar
+        if (t.incomplete) add('warn', 'Hoja por completar (solo foto)', trLabel(t) + ': no ha cambiado el inventario.', { transfer: t.id });
+        // 5. Misma ruta de origen y destino
+        if (t.from_location && t.from_location === t.to_location) add('warn', 'Hoja con el mismo punto de origen y destino', trLabel(t), { transfer: t.id });
+        // 6. Movimientos de la hoja que no cuadran
+        const exp = new Map(), got = new Map();
+        const sg = (type) => (type === 'salida' ? -1 : 1);
+        for (const i of t.items) {
+          const d = Number(i.delivered) || 0, r = Number(i.returned) || 0;
+          const net = t.direction === 'entrada' ? d - r : r - d;
+          exp.set(i.product_id, (exp.get(i.product_id) || 0) + net);
+        }
+        for (const m of db.movements) if (m.transfer_id === t.id) got.set(m.product_id, (got.get(m.product_id) || 0) + sg(m.type) * m.quantity);
+        for (const id of new Set([...exp.keys(), ...got.keys()])) {
+          if (Math.abs((exp.get(id) || 0) - (got.get(id) || 0)) > 1e-9) { add('error', 'Una hoja no cuadra con el inventario', `${trLabel(t)}: ${pname(id)} dice ${exp.get(id) || 0} y movió ${got.get(id) || 0}`, { transfer: t.id }); break; }
+        }
+      }
+      // 7. Movimientos de hojas que ya no existen
+      const tids = new Set(db.transfers.map((t) => t.id));
+      const orphan = db.movements.filter((m) => m.transfer_id && !tids.has(m.transfer_id));
+      if (orphan.length) add('error', `${orphan.length} movimientos de hojas que ya no existen`, [...new Set(orphan.map((m) => pname(m.product_id)))].slice(0, 6).join(', '));
+      // 8. Movimientos repetidos (mismo producto, tipo, cantidad y nota en menos de 1 minuto)
+      const seen = new Map(); let dupMov = [];
+      for (const m of [...db.movements].sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))) {
+        if (m.transfer_id || m.import_id || m.closing_id) continue;
+        const k = [m.product_id, m.type, m.quantity, m.note || '', m.private || ''].join('|');
+        const prev = seen.get(k);
+        if (prev && new Date(m.occurred_at) - new Date(prev.occurred_at) < 60000) dupMov.push(m);
+        seen.set(k, m);
+      }
+      if (dupMov.length) add('warn', `${dupMov.length} movimientos que parecen repetidos`, dupMov.slice(0, 6).map((m) => `${m.quantity} ${pname(m.product_id)} (${m.type})`).join(', '));
+      // 9. Ventas de SEVEN subidas dos veces para los mismos días
+      const imps = [...(db.salesImports || [])].sort((a, b) => a.from.localeCompare(b.from));
+      for (let i = 0; i < imps.length; i++) for (let j = i + 1; j < imps.length; j++)
+        if (imps[j].from <= imps[i].to && imps[i].from <= imps[j].to) add('error', 'Ventas de SEVEN subidas dos veces para los mismos días', `${fmt(imps[i].from)}–${fmt(imps[i].to)} y ${fmt(imps[j].from)}–${fmt(imps[j].to)}: esas ventas se restan doble.`);
+      // 10. Movimientos de antes del conteo
+      if (countDay) {
+        const before = db.movements.filter((m) => dayStr(new Date(m.occurred_at)) < countDay && !m.transfer_id && !/^Inventario inicial/.test(m.note || ''));
+        if (before.length) add('warn', `${before.length} movimientos de antes del conteo del ${fmt(countDay)}`, 'Cuentan en el inventario aunque son de antes del conteo.');
+      }
+      // 11. Productos en negativo, repetidos y sin precio
+      for (const pr of db.products) {
+        if (!pr.active) continue;
+        const s = stockOf(pr.id);
+        if (s < 0) add('error', `${pr.name} está en negativo (${Math.round(s * 1000) / 1000} ${pr.unit})`, 'Salió más de lo que entró: falta una entrada o un traspaso, o hay una venta de más.', { product: pr.id });
+      }
+      const byKey = new Map();
+      for (const pr of db.products) if (pr.active) { const k = nameKey(pr.name); byKey.set(k, (byKey.get(k) || []).concat(pr)); }
+      for (const ps of byKey.values()) if (ps.length > 1) add('warn', `Producto repetido: ${ps[0].name}`, ps.map((x) => `${x.name}${x.sku ? ' (' + x.sku + ')' : ''}: ${stockOf(x.id)} ${x.unit}`).join(' · '), { product: ps[0].id });
+      const noPrice = db.products.filter((x) => x.active && !Number(x.sale_price) && db.movements.some((m) => m.product_id === x.id && m.type === 'salida' && !m.transfer_id));
+      if (noPrice.length) add('info', `${noPrice.length} productos que se venden y no tienen precio`, noPrice.slice(0, 8).map((x) => x.name).join(', '));
+      const order = { error: 0, warn: 1, info: 2 };
+      return out.sort((a, b) => order[a.level] - order[b.level]);
+    },
     priv: {
       async status() { await ready; return { configured: !!(db.priv && db.priv.auth) }; },
       async setup(user, pass) {

@@ -412,6 +412,18 @@ dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
 
 .tr-search { margin: 0 0 6px; }
 
+/* Lupa de arriba */
+.find-btn { background: var(--field); color: var(--ink); border: 1px solid var(--line); width: 40px; height: 40px; padding: 0; border-radius: 50%; flex: none; box-shadow: none; }
+.find-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+@media (max-width: 720px) { header { display: flex; align-items: center; gap: 10px; } .find-btn { margin-left: auto; } #logout { margin-left: 0; } }
+/* Revisión de datos */
+.audit-sum { margin: 0 0 6px; font-size: 14px; }
+.audit-list li { align-items: flex-start; }
+.audit-ico { font-size: 16px; line-height: 1.4; }
+.audit-error > .grow > span { color: var(--out); font-weight: 600; }
+.audit-warn > .grow > span { color: var(--adj); font-weight: 600; }
+.audit-list small { white-space: normal; }
+
 .file-btn { flex:0 0 auto; flex-direction:row; margin:0; min-width:0; cursor:pointer; }
 .file-btn input { display:none; }
 #backupBtn { flex:0 0 auto; }

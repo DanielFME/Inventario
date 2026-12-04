@@ -850,6 +850,42 @@ $('#clCsv').addEventListener('click', () => {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 });
 
+// ---------- Buscar hoja por número (lupa de arriba) ----------
+$('#findBtn').addEventListener('click', () => {
+  openTab('traspasos'); navPush({ tab: 'traspasos' });
+  const s = $('#trSearch'); s.scrollIntoView({ block: 'center' }); s.focus(); s.select();
+});
+
+// ---------- Revisión de datos ----------
+let auditRows = [];
+async function openAudit() {
+  $('#auditList').innerHTML = '<p class="empty">Revisando…</p>';
+  if (!$('#auditDialog').open) $('#auditDialog').showModal();
+  auditRows = await window.localStore.audit();
+  const icon = { error: '⛔', warn: '⚠️', info: 'ℹ️' };
+  const counts = ['error', 'warn'].map((l) => auditRows.filter((r) => r.level === l).length);
+  $('#auditList').innerHTML = !auditRows.length ? '<p class="ok">Todo en orden: no encontré nada raro. ✅</p>'
+    : `<p class="audit-sum"><b>${counts[0]}</b> para corregir · <b>${counts[1]}</b> para revisar</p><ul class="list audit-list">${auditRows.map((r, i) => `<li class="audit-${r.level}">
+      <span class="audit-ico">${icon[r.level]}</span><div class="grow"><span>${esc(r.title)}</span><small>${esc(r.detail || '')}</small></div>
+      ${r.ref ? `<button type="button" class="small secondary" data-audit="${i}">Ver</button>` : ''}</li>`).join('')}</ul>`;
+}
+$('#auditOpen').addEventListener('click', openAudit);
+$('#auditClose').addEventListener('click', () => $('#auditDialog').close());
+$('#auditList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-audit]'); if (!b) return;
+  const r = auditRows[Number(b.dataset.audit)];
+  $('#auditDialog').close();
+  if (r.ref.transfer) {
+    const all = await api('/api/transfers');
+    all.forEach((t) => trById.set(String(t.id), { ...t, withDelete: true }));
+    openTransferSheet(r.ref.transfer);
+  } else if (r.ref.product) {
+    await loadProducts();
+    const p = products.find((x) => x.id === r.ref.product);
+    if (p) openProduct(p);
+  }
+});
+
 // ---------- Conteo rápido (en Productos) ----------
 const counted = new Map();
 function renderCount() {

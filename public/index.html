@@ -27,6 +27,7 @@
       <button data-tab="productos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5z"/><path d="M3 7.5V16.5L12 21l9-4.5V7.5M12 12v9"/></svg><span>Productos</span></button>
       <button data-tab="reporte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reporte</span></button>
     </nav>
+    <button type="button" id="findBtn" class="find-btn" aria-label="Buscar hoja por número"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
     <button id="logout" class="link">Salir</button>
   </header>
 
@@ -175,7 +176,7 @@
     <section id="tab-productos" class="hidden">
       <div class="page-head">
         <h1>Productos</h1>
-        <div class="row"><button type="button" id="countOpen" class="secondary">Conteo rápido</button><button id="newProduct">+ Nuevo producto</button></div>
+        <div class="row"><button type="button" id="auditOpen" class="secondary">Revisar datos</button><button type="button" id="countOpen" class="secondary">Conteo rápido</button><button id="newProduct">+ Nuevo producto</button></div>
       </div>
       <div class="card hidden" id="countCard">
         <div class="toolbar"><h2>Conteo rápido</h2><button type="button" class="small secondary" id="countClose">Cerrar</button></div>
@@ -218,6 +219,11 @@
       </details>
     </section>
   </main>
+  <dialog id="auditDialog" class="sheet-dialog">
+    <div class="toolbar"><h2>Revisión de datos</h2><button type="button" class="small secondary" id="auditClose">Cerrar</button></div>
+    <p class="hint">Busca hojas repetidas, fechas raras, productos en negativo y cosas que no cuadran. No cambia nada: toca una para revisarla.</p>
+    <div id="auditList"></div>
+  </dialog>
 </div>
 
 <dialog id="trSheet" class="sheet-dialog"><div id="trSheetBody"></div></dialog>
