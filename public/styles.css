@@ -409,3 +409,5 @@ dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
   margin: 10px -6px 0; padding: 10px 12px; border-radius: 16px; background: var(--field); border: 1px solid var(--line); }
 @media (min-width: 721px) { .count-bar { bottom: 12px; } }
 .count-bar span { font-size: 13px; color: var(--muted); }
+
+.tr-search { margin: 0 0 6px; }

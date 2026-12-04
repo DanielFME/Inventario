@@ -410,6 +410,8 @@ dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
 @media (min-width: 721px) { .count-bar { bottom: 12px; } }
 .count-bar span { font-size: 13px; color: var(--muted); }
 
+.tr-search { margin: 0 0 6px; }
+
 .file-btn { flex:0 0 auto; flex-direction:row; margin:0; min-width:0; cursor:pointer; }
 .file-btn input { display:none; }
 #backupBtn { flex:0 0 auto; }

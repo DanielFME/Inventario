@@ -571,13 +571,25 @@ async function loadTransfers() {
   const month = $('#trMonth').value || today().slice(0, 7);
   $('#trMonth').value = month;
   const nT = seq('transfers');
-  const list = await api('/api/transfers?month=' + month + (trFilter ? '&direction=' + trFilter : ''));
+  const q = $('#trSearch').value.trim();
+  // Con búsqueda se buscan todos los meses; sin búsqueda, solo el mes elegido
+  let list = await api('/api/transfers?' + (q ? '' : 'month=' + month) + (trFilter ? '&direction=' + trFilter : ''));
   if (stale('transfers', nT)) return;
-  $('#trList').innerHTML = transferCards(list);
+  if (q) {
+    const words = nameTokens(q);
+    list = list.filter((t) => {
+      if (t.number && t.number.includes(q.replace(/\D/g, '') || '§')) return true;
+      const hay = nameTokens([t.number, t.from_location, t.to_location, t.note, ...t.items.map((i) => i.name)].join(' '));
+      return words.length && words.every((w) => hay.some((x) => x.startsWith(w)));
+    });
+  }
+  $('#trList').innerHTML = q && !list.length ? '<p class="empty">No encontré hojas con eso.</p>' : transferCards(list);
   const locs = [...new Set(list.flatMap((t) => [t.from_location, t.to_location]).filter(Boolean))];
   $('#locList').innerHTML = [...new Set([...CLUB_POINTS, ...locs])].map((l) => `<option value="${esc(l)}">`).join('');
 }
-$('#trMonth').addEventListener('change', loadTransfers);
+$('#trMonth').addEventListener('change', () => { $('#trSearch').value = ''; loadTransfers(); });
+let trSearchT = null;
+$('#trSearch').addEventListener('input', () => { clearTimeout(trSearchT); trSearchT = setTimeout(loadTransfers, 200); });
 
 function trRow(it = {}) {
   const tr = document.createElement('tr');
@@ -768,7 +780,12 @@ $('#trForm').addEventListener('submit', async (e) => {
     try { await api(url, { method, body }); }
     catch (err) {
       if (!/^Ya existe la hoja/.test(err.message)) throw err;
-      if (!confirm(err.message + ' ¿Guardar otra hoja con el mismo número?')) return;
+      if (!confirm(err.message + '\n\nAceptar: guardar otra con el mismo número.\nCancelar: ver la que ya existe.')) {
+        const all = await api('/api/transfers?direction=' + trDir);
+        const ex = all.find((t) => t.number === body.number.trim());
+        if (ex) { trById.set(String(ex.id), { ...ex, withDelete: true }); openTransferSheet(ex.id); }
+        return;
+      }
       await api(url, { method, body: { ...body, force: true } });
     }
     loadSeven();

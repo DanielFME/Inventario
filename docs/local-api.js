@@ -266,7 +266,7 @@
         const twin = db.transfers.find((t) => t.sig === sig && Date.now() - new Date(t.created_at) < 120000);
         if (twin) return { id: twin.id, duplicate: true };
         const same = txt(b.number) && db.transfers.find((t) => t.direction === dir && t.number === txt(b.number));
-        if (same && !b.force) err(`Ya existe la hoja No. ${same.number} del ${same.transfer_date}.`, 409);
+        if (same && !b.force) err(`Ya existe la hoja No. ${same.number}, con fecha ${new Date(same.transfer_date + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' })}. En Traspasos está en ese mes, o búscala por el número.`, 409);
         b._sig = sig;
       }
       const consumptionAsSale = false; // las ventas entran solo por los archivos de SEVEN
