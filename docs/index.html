@@ -312,6 +312,15 @@
       </details>
     </section>
   </main>
+  <dialog id="mergeDialog" class="sheet-dialog">
+    <h2>Juntar productos</h2>
+    <p class="hint">Marca los que son el mismo producto y elige con cuál nombre se queda. Todo lo de los otros (traspasos, ventas, movimientos) pasa a ese, y los otros desaparecen de la lista.</p>
+    <div id="mergeRows"></div>
+    <label>Agregar otro producto<input id="mergeAdd" list="productList" placeholder="Busca otro producto para juntar"></label>
+    <p class="warn" id="mergeSummary"></p>
+    <p class="error" id="mergeError"></p>
+    <div class="actions"><button type="button" class="secondary" id="mergeCancel">Cancelar</button><button type="button" id="mergeOk">Juntar</button></div>
+  </dialog>
   <dialog id="auditDialog" class="sheet-dialog">
     <div class="toolbar"><h2>Revisión de datos</h2><button type="button" class="small secondary" id="auditClose">Cerrar</button></div>
     <p class="hint">Busca hojas repetidas, fechas raras, productos en negativo y cosas que no cuadran. No cambia nada: toca una para revisarla.</p>
@@ -367,6 +376,7 @@
     <label id="initialStockLabel">Cantidad que tienes ahora<input type="number" step="any" min="0" inputmode="decimal" name="initial_stock" placeholder="0"></label>
     <p class="error" id="productError"></p>
     <div class="actions">
+      <button type="button" class="link" id="mergeFromProduct">Juntar con otro…</button>
       <button type="button" class="secondary" id="cancelProduct">Cancelar</button>
       <button type="submit">Guardar</button>
     </div>

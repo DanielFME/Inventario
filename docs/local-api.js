@@ -135,6 +135,29 @@
     .replace(/[^a-z0-9/]+/g, ' ').split(' ').filter((w) => w && !STOP_WORDS.has(w))
     .map((w) => { if (w.length > 3) w = w.replace(/s$/, ''); if (w.length > 3) w = w.replace(/e$/, ''); return w.replace(/(.)\1+/g, '$1'); });
   const nameKey = (s) => nameTokens(s).sort().join(' ');
+  // Grupos de productos que parecen el mismo
+  function dupGroups() {
+    const act = db.products.filter((x) => x.active);
+    const compact = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const parent = new Map(act.map((x) => [x.id, x.id]));
+    const find = (i) => (parent.get(i) === i ? i : find(parent.get(i)));
+    const exact = new Set();
+    for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) {
+      const a = act[i], b = act[j];
+      const ka = nameTokens(a.name), kb = nameTokens(b.name);
+      const same = nameKey(a.name) === nameKey(b.name);
+      const [s, l] = ka.length <= kb.length ? [ka, kb] : [kb, ka];
+      const subset = s.length >= 1 && s.some((w) => w.length >= 4) && s.every((w) => l.includes(w));
+      const ca = compact(a.name), cb = compact(b.name);
+      const prefix = Math.min(ca.length, cb.length) >= 6 && (ca.startsWith(cb) || cb.startsWith(ca) || ca.replace(/de/g, '').startsWith(cb.replace(/de/g, '')) || cb.replace(/de/g, '').startsWith(ca.replace(/de/g, '')));
+      // Dos productos con código distinto de SEVEN son productos distintos (Gatorade / Gatorade sin azúcar)
+      const bothCoded = a.sku && b.sku && a.sku !== b.sku;
+      if (same || (!bothCoded && (subset || prefix))) { parent.set(find(a.id), find(b.id)); if (same) { exact.add(a.id); exact.add(b.id); } }
+    }
+    const groups = new Map();
+    for (const x of act) { const r = find(x.id); groups.set(r, (groups.get(r) || []).concat(x)); }
+    return [...groups.values()].filter((ps) => ps.length > 1).map((ps) => ({ ps, exact: ps.every((x) => exact.has(x.id)) }));
+  }
   function productFields(b, id) {
     const name = txt(b.name); if (!name) err('El nombre es obligatorio');
     const dup = db.products.find((p) => p.active && p.id !== id && nameKey(p.name) === nameKey(name));
@@ -514,6 +537,29 @@
       async disconnect() { localStorage.removeItem('inventario-sync'); await idbDel('state', 'base'); setSync({ state: 'off' }); },
       now: () => syncNow(),
     },
+    // Juntar productos repetidos: todo lo del resto pasa al que se queda; los otros quedan inactivos
+    async mergeProducts(keepId, otherIds) {
+      await ready;
+      const keep = pById(Number(keepId)); if (!keep) err('Producto no encontrado');
+      const others = (otherIds || []).map(Number).filter((id) => id !== keep.id).map(pById).filter(Boolean);
+      if (!others.length) err('Elige al menos otro producto para juntar');
+      const ids = new Set(others.map((x) => x.id));
+      for (const m of db.movements) if (ids.has(m.product_id)) m.product_id = keep.id;
+      for (const t of db.transfers) for (const i of t.items) if (ids.has(i.product_id)) i.product_id = keep.id;
+      for (const d of (db.priv && db.priv.debts) || []) if (ids.has(d.product_id)) d.product_id = keep.id;
+      for (const c of db.closings || []) for (const x of c.counts || []) if (ids.has(x.product_id)) x.product_id = keep.id;
+      for (const v of Object.values(db.salesMap || {})) if (v && ids.has(v.product_id)) v.product_id = keep.id;
+      for (const o of others) {
+        if (!Number(keep.sale_price) && Number(o.sale_price)) keep.sale_price = o.sale_price;
+        if (!Number(keep.cost_price) && Number(o.cost_price)) keep.cost_price = o.cost_price;
+        if (!keep.sku && o.sku) keep.sku = o.sku;
+        if (!keep.category && o.category) keep.category = o.category;
+        keep.min_stock = Math.max(Number(keep.min_stock) || 0, Number(o.min_stock) || 0);
+        o.active = false; o.merged_into = keep.id;
+      }
+      await save();
+      return { keep: keep.id, merged: others.length, stock: stockOf(keep.id) };
+    },
     // Revisión de datos: repetidos, fechas raras, negativos y cosas que no cuadran. No cambia nada.
     async audit() {
       await ready;
@@ -590,9 +636,8 @@
         const s = stockOf(pr.id);
         if (s < 0) add('error', `${pr.name} está en negativo (${Math.round(s * 1000) / 1000} ${pr.unit})`, 'Salió más de lo que entró: falta una entrada o un traspaso, o hay una venta de más.', { product: pr.id });
       }
-      const byKey = new Map();
-      for (const pr of db.products) if (pr.active) { const k = nameKey(pr.name); byKey.set(k, (byKey.get(k) || []).concat(pr)); }
-      for (const ps of byKey.values()) if (ps.length > 1) add('warn', `Producto repetido: ${ps[0].name}`, ps.map((x) => `${x.name}${x.sku ? ' (' + x.sku + ')' : ''}: ${stockOf(x.id)} ${x.unit}`).join(' · '), { product: ps[0].id });
+      for (const g of dupGroups()) add(g.exact ? 'error' : 'warn', g.exact ? `Producto repetido: ${g.ps[0].name}` : `¿Producto repetido? ${g.ps.map((x) => x.name).join(' / ')}`,
+        g.ps.map((x) => `${x.name}${x.sku ? ' (' + x.sku + ')' : ''}: ${stockOf(x.id)} ${x.unit}`).join(' · '), { merge: g.ps.map((x) => x.id) });
       const noPrice = db.products.filter((x) => x.active && !Number(x.sale_price) && db.movements.some((m) => m.product_id === x.id && m.type === 'salida' && !m.transfer_id));
       if (noPrice.length) add('info', `${noPrice.length} productos que se venden y no tienen precio`, noPrice.slice(0, 8).map((x) => x.name).join(', '));
       const order = { error: 0, warn: 1, info: 2 };

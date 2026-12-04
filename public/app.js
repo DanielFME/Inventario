@@ -284,6 +284,7 @@ function openProduct(p) {
   $('#productError').textContent = '';
   $('#productDialogTitle').textContent = p ? 'Editar producto' : 'Nuevo producto';
   $('#initialStockLabel').classList.toggle('hidden', !!p);
+  $('#mergeFromProduct').classList.toggle('hidden', !p);
   f.id.value = p ? p.id : '';
   for (const k of ['name', 'sku', 'category', 'unit', 'min_stock', 'cost_price', 'sale_price']) if (p) f[k].value = p[k] ?? '';
   $('#productDialog').showModal();
@@ -868,7 +869,7 @@ async function openAudit() {
   $('#auditList').innerHTML = !auditRows.length ? '<p class="ok">Todo en orden: no encontré nada raro. ✅</p>'
     : `<p class="audit-sum"><b>${counts[0]}</b> para corregir · <b>${counts[1]}</b> para revisar</p><ul class="list audit-list">${auditRows.map((r, i) => `<li class="audit-${r.level}">
       <span class="audit-ico">${icon[r.level]}</span><div class="grow"><span>${esc(r.title)}</span><small>${esc(r.detail || '')}</small></div>
-      ${r.ref ? `<button type="button" class="small secondary" data-audit="${i}">Ver</button>` : ''}</li>`).join('')}</ul>`;
+      ${r.ref ? `<button type="button" class="small ${r.ref.merge ? '' : 'secondary'}" data-audit="${i}">${r.ref.merge ? 'Juntar' : 'Ver'}</button>` : ''}</li>`).join('')}</ul>`;
 }
 $('#auditOpen').addEventListener('click', openAudit);
 $('#auditClose').addEventListener('click', () => $('#auditDialog').close());
@@ -876,6 +877,7 @@ $('#auditList').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-audit]'); if (!b) return;
   const r = auditRows[Number(b.dataset.audit)];
   $('#auditDialog').close();
+  if (r.ref.merge) { await loadProducts(); openMerge(r.ref.merge, true); return; }
   if (r.ref.transfer) {
     const all = await api('/api/transfers');
     all.forEach((t) => trById.set(String(t.id), { ...t, withDelete: true }));
@@ -886,6 +888,70 @@ $('#auditList').addEventListener('click', async (e) => {
     if (p) openProduct(p);
   }
 });
+
+// ---------- Juntar productos repetidos ----------
+let mergeIds = [], mergeKeep = null, mergeBackToAudit = false;
+function openMerge(ids, fromAudit = false) {
+  mergeIds = ids.slice(); mergeBackToAudit = fromAudit;
+  // Por defecto se queda el que tiene código de SEVEN, y si no, el que más se ha movido
+  const ps = mergeIds.map((id) => products.find((x) => x.id === id)).filter(Boolean);
+  mergeKeep = (ps.find((x) => x.sku && /^[A-Z]{2,4}\d{2,4}$/.test(x.sku)) || ps.slice().sort((x, y) => Math.abs(y.stock) - Math.abs(x.stock))[0] || {}).id;
+  $('#mergeError').textContent = ''; $('#mergeAdd').value = '';
+  renderMerge();
+  if (!$('#mergeDialog').open) $('#mergeDialog').showModal();
+}
+function renderMerge() {
+  const ps = mergeIds.map((id) => products.find((x) => x.id === id)).filter(Boolean);
+  $('#mergeRows').innerHTML = `<ul class="list merge-list">${ps.map((x) => `<li>
+    <input type="checkbox" class="m-on" data-id="${x.id}" checked aria-label="Juntar ${esc(x.name)}">
+    <div class="grow"><span>${esc(x.name)}</span><small>${x.sku ? esc(x.sku) + ' · ' : ''}${fmtNum(x.stock)} ${esc(x.unit)} · ${x.sale_price ? fmtMoney(x.sale_price) : 'sin precio'}</small></div>
+    <label class="m-keep"><input type="radio" name="mkeep" value="${x.id}" ${x.id === mergeKeep ? 'checked' : ''}> Queda</label></li>`).join('')}</ul>`;
+  mergeSummary();
+}
+function mergeSummary() {
+  const on = $$('#mergeRows .m-on').filter((c) => c.checked).map((c) => Number(c.dataset.id));
+  const keep = products.find((x) => x.id === mergeKeep);
+  const total = on.reduce((s, id) => s + (products.find((x) => x.id === id) || {}).stock || 0, 0);
+  $('#mergeSummary').textContent = keep && on.length > 1 && on.includes(mergeKeep)
+    ? `Quedará un solo producto: "${keep.name}" con ${fmtNum(total)} ${keep.unit}. Se juntan ${on.length} productos.`
+    : 'Marca al menos dos productos y elige cuál queda.';
+  $('#mergeOk').disabled = !(keep && on.length > 1 && on.includes(mergeKeep));
+}
+$('#mergeRows').addEventListener('change', (e) => {
+  if (e.target.name === 'mkeep') mergeKeep = Number(e.target.value);
+  mergeSummary();
+});
+$('#mergeAdd').addEventListener('change', () => {
+  const p = findProduct($('#mergeAdd').value);
+  if (p && !mergeIds.includes(p.id)) { mergeIds.push(p.id); renderMerge(); }
+  $('#mergeAdd').value = '';
+});
+$('#mergeCancel').addEventListener('click', () => $('#mergeDialog').close());
+$('#mergeOk').addEventListener('click', async () => {
+  const on = $$('#mergeRows .m-on').filter((c) => c.checked).map((c) => Number(c.dataset.id));
+  $('#mergeError').textContent = '';
+  try {
+    const r = await window.localStore.mergeProducts(mergeKeep, on.filter((id) => id !== mergeKeep));
+    $('#mergeDialog').close();
+    await loadProducts();
+    if (!$('#tab-productos').classList.contains('hidden')) renderProducts();
+    if (mergeBackToAudit) openAudit();
+    toastMsg(`Listo: se juntaron ${r.merged + 1} productos. Quedan ${fmtNum(r.stock)}.`);
+  } catch (err) { $('#mergeError').textContent = err.message; }
+});
+$('#mergeFromProduct').addEventListener('click', () => {
+  const id = Number($('#productForm').elements.id.value);
+  if (!id) return;
+  $('#productDialog').close();
+  openMerge([id]);
+  $('#mergeAdd').focus();
+});
+function toastMsg(t) {
+  let el = $('#toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.className = 'toast'; document.body.appendChild(el); }
+  el.textContent = t; el.classList.add('show');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 3500);
+}
 
 // ---------- Conteo rápido (en Productos) ----------
 const counted = new Map();

@@ -424,6 +424,16 @@ dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
 .audit-warn > .grow > span { color: var(--adj); font-weight: 600; }
 .audit-list small { white-space: normal; }
 
+/* Juntar productos */
+.merge-list li { gap: 10px; }
+.merge-list .m-on { width: 22px; height: 22px; flex: none; }
+.m-keep { flex-direction: row; align-items: center; gap: 6px; margin: 0; flex: none; min-width: 0; color: var(--ink); font-size: 13px; }
+.m-keep input { width: 18px; height: 18px; accent-color: var(--accent); }
+#mergeFromProduct { margin-right: auto; }
+.toast { position: fixed; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  background: var(--accent); color: var(--on-primary); padding: 10px 16px; border-radius: 14px; font-weight: 600; font-size: 14px; z-index: 50; transition: opacity .2s, transform .2s; max-width: 90vw; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
 .file-btn { flex:0 0 auto; flex-direction:row; margin:0; min-width:0; cursor:pointer; }
 .file-btn input { display:none; }
 #backupBtn { flex:0 0 auto; }
