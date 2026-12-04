@@ -261,6 +261,14 @@
       const draft = !items.length;
       if (draft && !b.photo && !(prev && prev.has_photo)) err('Agrega al menos un artículo, o toma la foto para completarla después');
       const dir = b.direction === 'salida' ? 'salida' : 'entrada';
+      if (!prev) {
+        const sig = J({ dir, d: b.transfer_date, n: txt(b.number), f: txt(b.from_location), t: txt(b.to_location), i: items.map((it) => [it.product_id || txt(it.new_product_name), n(it.requested), n(it.delivered), n(it.returned), n(it.consumed)]), ph: !!b.photo });
+        const twin = db.transfers.find((t) => t.sig === sig && Date.now() - new Date(t.created_at) < 120000);
+        if (twin) return { id: twin.id, duplicate: true };
+        const same = txt(b.number) && db.transfers.find((t) => t.direction === dir && t.number === txt(b.number));
+        if (same && !b.force) err(`Ya existe la hoja No. ${same.number} del ${same.transfer_date}.`, 409);
+        b._sig = sig;
+      }
       const consumptionAsSale = false; // las ventas entran solo por los archivos de SEVEN
       const tid = prev ? prev.id : uid();
       const place = dir === 'entrada' ? (b.from_location ? ' de ' + b.from_location : '') : (b.to_location ? ' a ' + b.to_location : '');
@@ -308,7 +316,7 @@
       for (const mv of newMovs) db.movements.push({ id: uid(), ...mv });
       db.transfers.push({ id: tid, direction: dir, number: txt(b.number), from_location: txt(b.from_location), to_location: txt(b.to_location),
         transfer_date: b.transfer_date, note: txt(b.note), consumption_as_sale: consumptionAsSale, has_photo: !!b.photo || !!(prev && prev.has_photo), items: tItems,
-        created_at: prev ? prev.created_at : new Date().toISOString(), incomplete: draft,
+        created_at: prev ? prev.created_at : new Date().toISOString(), incomplete: draft, ...(b._sig ? { sig: b._sig } : {}),
         seven_pending: dir === 'salida' && !!b.seven_pending, seven_done_at: dir === 'salida' && b.seven_pending && prev ? prev.seven_done_at || null : null });
       await save();
       return { id: tid };
@@ -820,12 +828,16 @@
     return m;
   }
 
-  let syncing = null, again = false, syncTimer = null, retried = false;
-  async function syncNow(mode) {
+  let syncing = null, again = false, syncTimer = null;
+  const DIRTY = 'inventario-sync-dirty';
+  const dirtyAt = () => Number(localStorage.getItem(DIRTY) || 0);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function syncNow(mode, attempt = 0) {
     const cfg = syncCfg();
     if (!cfg) return;
     if (syncing) { again = true; return syncing; }
     if (!navigator.onLine) { setSync({ state: 'offline' }); return; }
+    const startedAt = Date.now();
     syncing = (async () => {
       setSync({ state: 'syncing' });
       const tree = await remoteTree();
@@ -848,13 +860,14 @@
           const res = await putFile('datos.json', new TextEncoder().encode(J(doc)), remoteSha, 'Actualizar datos');
           sha = res.content.sha;
         } catch (e) {
-          // Otro equipo subió algo justo ahora: vuelve a mezclar
-          if ((e.status === 409 || e.status === 422) && !retried) { retried = true; syncing = null; return syncNow(); }
+          // Otro equipo subió algo justo ahora (o GitHub aún no ve el último cambio): espera un poco y vuelve a mezclar
+          if ((e.status === 409 || e.status === 422) && attempt < 4) { await sleep(1200 * (attempt + 1)); syncing = null; return syncNow(mode, attempt + 1); }
           throw e;
         }
       }
-      retried = false;
       await idbPut('state', 'base', { sha, state: merged });
+      // Lo que se guardó antes de empezar ya está en la nube
+      if (dirtyAt() && dirtyAt() <= startedAt) localStorage.removeItem(DIRTY);
       // Fotos y archivos: sube los que faltan en la nube y baja los que faltan aquí
       const remoteFiles = new Set(tree.filter((t) => t.path.startsWith('fotos/')).map((t) => t.path));
       const shaOf = new Map(tree.filter((t) => t.path.startsWith('fotos/')).map((t) => [t.path, t.sha]));
@@ -871,8 +884,8 @@
         if (!used.has(photoPath(k))) continue;
         if (remoteFiles.has(photoPath(k))) continue;
         const blob = await idbGet('photos', k);
-        await putFile(photoPath(k), new Uint8Array(await blob.arrayBuffer()), null, 'Foto');
-        up++;
+        try { await putFile(photoPath(k), new Uint8Array(await blob.arrayBuffer()), null, 'Foto'); up++; }
+        catch (e) { if (e.status !== 422) throw e; } // ya estaba en la nube
       }
       for (const path of remoteFiles) {
         if (localSet.has(path) || !used.has(path)) continue;
@@ -881,7 +894,7 @@
         await idbPut('photos', k, new Blob([blob], { type: String(k).startsWith('ndr:') ? 'application/octet-stream' : 'image/jpeg' }));
         down++;
       }
-      setSync({ state: 'ok', at: new Date().toISOString(), error: null });
+      setSync({ state: dirtyAt() ? 'pending' : 'ok', at: new Date().toISOString(), error: null });
       return { changed: changed || down > 0, up, down };
     })();
     try {
@@ -893,17 +906,24 @@
       throw e;
     } finally {
       syncing = null;
-      if (again) { again = false; setTimeout(() => syncNow().catch(() => {}), 500); }
+      if (again || (attempt === 0 && dirtyAt() > startedAt)) { again = false; setTimeout(() => syncNow().catch(() => {}), 500); }
     }
   }
   // Después de cada cambio, sincroniza a los 3 segundos; y cada 2 minutos mientras la app está abierta
-  afterSave = () => { if (!syncCfg()) return; clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow().catch(() => {}), 3000); };
+  // Después de cada cambio: queda marcado "sin subir" y se sube al segundo (en el celular, si sales rápido de la app, se sube al salir)
+  afterSave = () => {
+    if (!syncCfg()) return;
+    localStorage.setItem(DIRTY, String(Date.now()));
+    if (!syncing) setSync({ state: 'pending' });
+    clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow().catch(() => {}), 1000);
+  };
   ready.then(() => {
     syncNow().catch(() => {});
     setInterval(() => { if (!document.hidden) syncNow().catch(() => {}); }, 120000);
   });
   window.addEventListener('online', () => syncNow().catch(() => {}));
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden || dirtyAt()) syncNow().catch(() => {}); });
+  window.addEventListener('pagehide', () => { if (dirtyAt()) syncNow().catch(() => {}); });
 
 // ---------- Lectura de la foto con Claude (con la llave de API del usuario) ----------
   const CLAUDE_KEY = 'inventario-claude-key';

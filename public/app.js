@@ -49,7 +49,39 @@ function openTab(name) {
   if (name === 'traspasos') loadTransfers();
   if (name === 'cierre') loadClosing();
 }
-$$('header nav button').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
+$$('header nav button').forEach((b) => b.addEventListener('click', () => { openTab(b.dataset.tab); navPush({ tab: b.dataset.tab }); }));
+
+// ---------- Botón / gesto de atrás del celular ----------
+function navPush(state) {
+  const cur = history.state || {};
+  if (cur.tab === state.tab && !!cur.form === !!state.form && cur.dialog === state.dialog && !state.dialog) return;
+  history.pushState({ ...state, tab: state.tab || cur.tab || 'inicio' }, '');
+}
+history.replaceState({ tab: 'inicio', root: true }, '', location.pathname + location.search);
+// Cada diálogo que se abre deja un paso en el historial; al cerrarlo a mano se quita ese paso
+const _showModal = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function () {
+  const r = _showModal.apply(this, arguments);
+  if (this.id) {
+    navPush({ dialog: this.id });
+    if (!this.dataset.navHooked) {
+      this.dataset.navHooked = '1';
+      this.addEventListener('close', () => { if (history.state && history.state.dialog === this.id) history.replaceState({ tab: history.state.tab || 'inicio' }, ''); });
+    }
+  }
+  return r;
+};
+window.addEventListener('popstate', (e) => {
+  const open = [...document.querySelectorAll('dialog')].filter((d) => d.open);
+  if (open.length) { open.forEach((d) => d.close()); return; }
+  const st = e.state || { tab: 'inicio' };
+  if (st.tab === 'privado') return;
+  if (!$('#trForm').classList.contains('hidden')) { closeTransferForm(); openTab(st.tab || 'inicio'); return; }
+  const priv = $('#tab-privado') && !$('#tab-privado').classList.contains('hidden');
+  if (priv || st.tab) openTab(st.tab || 'inicio');
+});
+// Si el celular devuelve la app desde la memoria (atrás), recarga para que no quede en blanco
+window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // ---------- Datos ----------
 async function loadProducts() {
@@ -117,8 +149,14 @@ document.addEventListener('click', async (e) => {
   loadRecent(); loadHome();
 });
 
+// Si una lista se pide dos veces seguidas, solo se pinta la respuesta más nueva
+const seqs = {};
+const seq = (k) => (seqs[k] = (seqs[k] || 0) + 1);
+const stale = (k, n) => seqs[k] !== n;
+
 // ---------- Inicio ----------
 async function loadHome() {
+  const nH = seq('home');
   loadSeven();
   loadDrafts();
   await loadProducts();
@@ -127,6 +165,7 @@ async function loadHome() {
     api('/api/report?month=' + month),
     api(`/api/movements?from=${today()}&to=${today()}`),
   ]);
+  if (stale('home', nH)) return;
   const value = products.reduce((s, p) => s + Math.max(p.stock, 0) * Number(p.sale_price || 0), 0);
   const units = products.reduce((s, p) => s + Math.max(p.stock, 0), 0);
   $('#lowStockCard').classList.toggle('hidden', !products.some((p) => Number(p.min_stock) > 0));
@@ -160,8 +199,11 @@ function updateStockHint() {
 }
 $('#movProductInput').addEventListener('input', updateStockHint);
 
+let movSaving = false;
 $('#movForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (movSaving) return;
+  movSaving = true; setTimeout(() => { movSaving = false; }, 800);
   const f = e.target;
   $('#movError').textContent = ''; $('#movOk').textContent = '';
   const p = findProduct($('#movProductInput').value);
@@ -186,7 +228,9 @@ $('#movForm').addEventListener('submit', async (e) => {
 });
 
 async function loadRecent() {
+  const nR = seq('recent');
   const rows = await api('/api/movements?limit=30');
+  if (stale('recent', nR)) return;
   $('#recentMovs').innerHTML = movTable(rows, { withDelete: true });
 }
 
@@ -495,7 +539,9 @@ document.addEventListener('click', async (e) => {
 // Hojas guardadas solo con la foto, para completar después
 async function loadDrafts() {
   let list = [];
+  const nD = seq('drafts');
   try { list = await api('/api/transfers?incomplete=1'); } catch { list = []; }
+  if (stale('drafts', nD)) return;
   $('#draftCard').classList.toggle('hidden', !list.length);
   list.forEach((t) => trById.set(String(t.id), { ...t, withDelete: true }));
   $('#draftList').innerHTML = list.map((t) => {
@@ -507,7 +553,9 @@ async function loadDrafts() {
 
 // Traspasos que faltan por hacer en SEVEN (todos los meses), en Inicio
 async function loadSeven() {
+  const nS = seq('seven');
   const list = await api('/api/transfers?pending=1');
+  if (stale('seven', nS)) return;
   $('#sevenCard').classList.toggle('hidden', !list.length);
   list.forEach((t) => trById.set(String(t.id), { ...t, withDelete: true }));
   $('#sevenList').innerHTML = list.length ? `<div class="list">${list.slice().reverse().map((t) => {
@@ -522,7 +570,9 @@ async function loadSeven() {
 async function loadTransfers() {
   const month = $('#trMonth').value || today().slice(0, 7);
   $('#trMonth').value = month;
+  const nT = seq('transfers');
   const list = await api('/api/transfers?month=' + month + (trFilter ? '&direction=' + trFilter : ''));
+  if (stale('transfers', nT)) return;
   $('#trList').innerHTML = transferCards(list);
   const locs = [...new Set(list.flatMap((t) => [t.from_location, t.to_location]).filter(Boolean))];
   $('#locList').innerHTML = [...new Set([...CLUB_POINTS, ...locs])].map((l) => `<option value="${esc(l)}">`).join('');
@@ -547,6 +597,7 @@ function trRow(it = {}) {
 }
 
 function openTransferForm(dir = 'entrada', existing = null) {
+  navPush({ tab: 'traspasos', form: true });
   const f = $('#trForm');
   f.reset();
   trPhotoData = null;
@@ -624,7 +675,10 @@ $('#trQuick').addEventListener('click', (e) => {
   bump(c.dataset.pid, e.target.closest('.q-minus') ? -1 : 1);
 });
 $('#trItems').addEventListener('input', syncQuick);
-function closeTransferForm() { $('#trForm').classList.add('hidden'); $('#trListCard').classList.remove('hidden'); }
+function closeTransferForm() {
+  $('#trForm').classList.add('hidden'); $('#trListCard').classList.remove('hidden');
+  if (history.state && history.state.form) history.replaceState({ tab: history.state.tab || 'traspasos' }, '');
+}
 $('#trNew').addEventListener('click', () => openTransferForm('entrada'));
 $('#qkIn').addEventListener('click', () => { openTab('traspasos'); openTransferForm('entrada'); });
 $('#qkOut').addEventListener('click', () => { openTab('traspasos'); openTransferForm('salida'); });
@@ -682,8 +736,10 @@ $('#trRead').addEventListener('click', async () => {
   btn.disabled = false;
 });
 
+let trSaving = false;
 $('#trForm').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (trSaving) return;
   const f = e.target;
   $('#trError').textContent = '';
   const items = [];
@@ -700,12 +756,21 @@ $('#trForm').addEventListener('submit', async (e) => {
   if (!items.length && !hasPhoto) { $('#trError').textContent = 'Agrega al menos un artículo, o toma la foto para completarla después'; return; }
   const nuevos = items.filter((i) => !i.product_id).map((i) => i.new_product_name);
   if (nuevos.length && !confirm(`Se crearán estos productos nuevos: ${nuevos.join(', ')}. ¿Continuar?`)) return;
+  const btn = f.querySelector('button[type=submit]');
+  trSaving = true; if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = 'Guardando…'; }
   try {
     const own = trDir === 'salida' ? f.from_location.value.trim() : f.to_location.value.trim();
     if (own) try { localStorage.setItem('mi-punto', own); } catch { /* sin almacenamiento */ }
-    await api('/api/transfers' + (trEditing ? '/' + trEditing : ''), { method: trEditing ? 'PUT' : 'POST', body: {
+    const body = {
       number: f.number.value, transfer_date: f.transfer_date.value, from_location: f.from_location.value, to_location: f.to_location.value,
-      note: f.note.value, seven_pending: f.seven_pending.checked, direction: trDir, photo: trPhotoData, items } });
+      note: f.note.value, seven_pending: f.seven_pending.checked, direction: trDir, photo: trPhotoData, items };
+    const url = '/api/transfers' + (trEditing ? '/' + trEditing : ''), method = trEditing ? 'PUT' : 'POST';
+    try { await api(url, { method, body }); }
+    catch (err) {
+      if (!/^Ya existe la hoja/.test(err.message)) throw err;
+      if (!confirm(err.message + ' ¿Guardar otra hoja con el mismo número?')) return;
+      await api(url, { method, body: { ...body, force: true } });
+    }
     loadSeven();
     loadDrafts();
     await loadProducts();
@@ -713,6 +778,7 @@ $('#trForm').addEventListener('submit', async (e) => {
     $('#trMonth').value = f.transfer_date.value.slice(0, 7);
     loadTransfers();
   } catch (err) { $('#trError').textContent = err.message; }
+  finally { trSaving = false; if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || btn.textContent; } }
 });
 
 // ---------- Cierre: lo que debe haber y lo pendiente en SEVEN ----------

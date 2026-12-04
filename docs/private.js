@@ -50,6 +50,7 @@
   });
 
   function show() {
+    if (!history.state || history.state.tab !== 'privado') history.pushState({ tab: 'privado' }, '');
     $$('header nav button').forEach((b) => b.classList.remove('active'));
     $$('main > section').forEach((s) => s.classList.toggle('hidden', s.id !== 'tab-privado'));
     const t = today();

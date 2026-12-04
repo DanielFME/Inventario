@@ -16,7 +16,7 @@
     chip.classList.toggle('hidden', !cfg);
     if (!cfg) return;
     $('#syncRepo').textContent = cfg.repo;
-    const label = { syncing: 'Sincronizando…', ok: 'Sincronizado', offline: 'Sin internet', error: 'Error al sincronizar', off: '' }[st.state] || 'Conectado';
+    const label = { syncing: 'Sincronizando…', pending: 'Sin subir', ok: 'Sincronizado', offline: 'Sin internet', error: 'Error al sincronizar', off: '' }[st.state] || 'Conectado';
     chip.textContent = label;
     chip.className = 'sync-chip ' + (st.state || '');
     $('#syncInfo').textContent = st.state === 'ok' && st.at ? `Última sincronización: ${ago(st.at)}.`
