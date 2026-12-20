@@ -8,7 +8,7 @@
   const pad = (n) => String(n).padStart(2, '0');
   const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const timeStr = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const emptyState = () => ({ products: [], movements: [], transfers: [], closings: [], nextP: 1, nextM: 1, nextT: 1, nextC: 1 });
+  const emptyState = () => ({ products: [], movements: [], transfers: [], closings: [], counts: [], nextP: 1, nextM: 1, nextT: 1, nextC: 1 });
 
   // ---------- IndexedDB ----------
   let idb;
@@ -121,6 +121,35 @@
   const signed = (m) => (m.type === 'salida' ? -m.quantity : m.quantity);
   const stockOf = (pid) => db.movements.reduce((s, m) => (m.product_id === pid ? s + signed(m) : s), 0);
   const pById = (id) => db.products.find((p) => p.id === Number(id));
+  // Conteos. Los hechos antes de guardar conteos (solo quedaron como ajustes "Conteo rápido") se arman desde esos ajustes,
+  // agrupados por la hora en que se guardaron; de esos solo se conocen los productos que tenían diferencia.
+  const isCountMov = (m) => m.type === 'ajuste' && /^Conteo rápido/.test(m.note || '');
+  const countMovOf = (m, c) => (c.rebuilt ? isCountMov(m) && !m.count_id && m.occurred_at === c.at : m.count_id === c.id);
+  function allCounts() {
+    const list = (db.counts || []).map((c) => ({ ...c }));
+    const old = new Map();
+    for (const m of db.movements) if (isCountMov(m) && !m.count_id) old.set(m.occurred_at, (old.get(m.occurred_at) || []).concat(m));
+    for (const [at, ms] of old) {
+      const own = new Set(ms.map((m) => m.id)), byP = new Map();
+      for (const m of ms) byP.set(m.product_id, (byP.get(m.product_id) || 0) + m.quantity);
+      const counts = [...byP].map(([pid, diff]) => {
+        const expected = db.movements.reduce((s, m) => (m.product_id === pid && !own.has(m.id) && m.occurred_at <= at ? s + signed(m) : s), 0);
+        return { product_id: pid, expected: Math.round(expected * 1000) / 1000, counted: Math.round((expected + diff) * 1000) / 1000 };
+      });
+      list.push({ id: Date.parse(at), at, counts, rebuilt: true });
+    }
+    return list.map((c) => {
+      const rows = c.counts.map((r) => {
+        const p = pById(r.product_id) || { name: '?', unit: '', sale_price: 0 }, diff = Math.round((r.counted - r.expected) * 1000) / 1000;
+        return { ...r, name: p.name, unit: p.unit, sku: p.sku || null, price: Number(p.sale_price) || 0, diff, value: diff * (Number(p.sale_price) || 0) };
+      }).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      const sum = (f) => rows.reduce((s, r) => s + f(r), 0);
+      return { ...c, date: dayStr(new Date(c.at)), time: timeStr(new Date(c.at)), counts: rows, total: rows.length,
+        missing: sum((r) => (r.diff < 0 ? -r.diff : 0)), extra: sum((r) => (r.diff > 0 ? r.diff : 0)),
+        missing_value: sum((r) => (r.diff < 0 ? -r.value : 0)), extra_value: sum((r) => (r.diff > 0 ? r.value : 0)),
+        with_diff: rows.filter((r) => r.diff).length };
+    }).sort((a, b) => b.at.localeCompare(a.at));
+  }
   const view = (m) => {
     const p = pById(m.product_id) || { name: '?', unit: '' }, d = new Date(m.occurred_at);
     return { ...m, product_name: p.name, unit: p.unit, local_time: `${dayStr(d)} ${timeStr(d)}`, day: dayStr(d), time: timeStr(d) };
@@ -393,18 +422,34 @@
     if (path === '/api/closings' && method === 'GET') {
       return (db.closings || []).filter((c) => !q.month || c.date.slice(0, 7) === q.month).sort((a, b) => b.date.localeCompare(a.date));
     }
+    // Conteos: cada conteo queda guardado con lo que había en el sistema, lo contado y la diferencia
+    if (path === '/api/counts' && method === 'GET') {
+      return allCounts().filter((c) => !q.month || c.date.slice(0, 7) === q.month);
+    }
+    if ((m = path.match(/^\/api\/counts\/(\d+)$/)) && method === 'DELETE') {
+      const id = Number(m[1]);
+      const c = allCounts().find((x) => x.id === id); if (!c) err('Conteo no encontrado', 404);
+      db.counts = (db.counts || []).filter((x) => x.id !== id);
+      db.movements = db.movements.filter((x) => !countMovOf(x, c));
+      await save(); return { ok: true };
+    }
     // Conteo rápido: deja el inventario igual a lo contado con ajustes
     if (path === '/api/count' && method === 'POST') {
-      const when = new Date().toISOString();
+      const when = new Date().toISOString(), id = uid();
       let n2 = 0;
+      const rows = [];
       for (const c of body.counts || []) {
         const pr = pById(c.product_id), counted = Number(c.counted);
         if (!pr || !Number.isFinite(counted) || counted < 0) continue;
-        const diff = Math.round((counted - stockOf(pr.id)) * 1000) / 1000;
-        if (diff) { db.movements.push({ id: uid(), product_id: pr.id, type: 'ajuste', quantity: diff, unit_price: null, note: `Conteo rápido: ${diff < 0 ? 'faltante' : 'sobrante'}`, occurred_at: when }); n2++; }
+        const expected = Math.round(stockOf(pr.id) * 1000) / 1000;
+        const diff = Math.round((counted - expected) * 1000) / 1000;
+        rows.push({ product_id: pr.id, expected, counted });
+        if (diff) { db.movements.push({ id: uid(), product_id: pr.id, type: 'ajuste', quantity: diff, unit_price: null, note: `Conteo rápido: ${diff < 0 ? 'faltante' : 'sobrante'}`, occurred_at: when, count_id: id }); n2++; }
       }
+      if (!rows.length) err('No hay nada contado');
+      db.counts = (db.counts || []).concat({ id, at: when, counts: rows, note: txt(body.note) });
       await save();
-      return { adjusted: n2 };
+      return { id, adjusted: n2 };
     }
     if (path === '/api/closings' && method === 'POST') {
       const b = body;
@@ -500,7 +545,7 @@
       const keepStock = mode === 'keep';
       const stock = new Map(db.products.map((p) => [p.id, stockOf(p.id)]));
       const counted = mode === 'count' ? db.movements.filter((m) => /^Inventario inicial \(toma física/.test(m.note || '')) : [];
-      db.movements = counted; db.transfers = []; db.closings = []; db.salesImports = [];
+      db.movements = counted; db.transfers = []; db.closings = []; db.counts = []; db.salesImports = [];
       if (db.priv) db.priv.debts = [];
       const now = new Date().toISOString();
       if (keepStock) for (const p of db.products) {
@@ -547,7 +592,7 @@
       for (const m of db.movements) if (ids.has(m.product_id)) m.product_id = keep.id;
       for (const t of db.transfers) for (const i of t.items) if (ids.has(i.product_id)) i.product_id = keep.id;
       for (const d of (db.priv && db.priv.debts) || []) if (ids.has(d.product_id)) d.product_id = keep.id;
-      for (const c of db.closings || []) for (const x of c.counts || []) if (ids.has(x.product_id)) x.product_id = keep.id;
+      for (const c of [...(db.closings || []), ...(db.counts || [])]) for (const x of c.counts || []) if (ids.has(x.product_id)) x.product_id = keep.id;
       for (const v of Object.values(db.salesMap || {})) if (v && ids.has(v.product_id)) v.product_id = keep.id;
       for (const o of others) {
         if (!Number(keep.sale_price) && Number(o.sale_price)) keep.sale_price = o.sale_price;
@@ -932,7 +977,7 @@
   const photoKeyOf = (path) => { const k = path.slice(6, -4); return /^\d+$/.test(k) ? Number(k) : k.replace(/^ndr-/, 'ndr:'); };
 
   // Mezcla de tres vías por registro: base = lo último sincronizado
-  const COLS = ['products', 'movements', 'transfers', 'closings', 'salesImports'];
+  const COLS = ['products', 'movements', 'transfers', 'closings', 'counts', 'salesImports'];
   const J = (x) => JSON.stringify(x);
   function mergeList(base, local, remote) {
     const B = new Map((base || []).map((x) => [x.id, x])), L = new Map((local || []).map((x) => [x.id, x])), R = new Map((remote || []).map((x) => [x.id, x]));

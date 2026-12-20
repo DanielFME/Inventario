@@ -499,3 +499,12 @@ dialog[open] { animation: pop .22s cubic-bezier(.2, 1.2, .4, 1); }
 .sf-title { font-size: 20px; margin: 2px 0 6px; }
 .sf-table td { font-size: 14px; } .sf-table td small { color: var(--muted); font-size: 11px; }
 .sf-table tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+
+/* Conteos */
+.list li.clickable { cursor: pointer; }
+.list li .chev { color: var(--muted); font-size: 20px; line-height: 1; }
+#countDialog table td, #countDialog table th { font-size: 14px; }
+#countDialog .actions { justify-content: space-between; }
+#settingsBtn { margin-left: auto; }
+#settingsBtn + .find-btn { margin-left: 0; }
+.cd-val { display: block; font-size: 12px; opacity: .8; white-space: nowrap; }

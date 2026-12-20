@@ -28,10 +28,11 @@
       <button data-tab="inicio" class="active"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Inicio</span></button>
       <button data-tab="movimiento"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Registrar</span></button>
       <button data-tab="traspasos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12l-3-3M17 17H5l3 3"/></svg><span>Traspasos</span></button>
-      <button data-tab="cierre"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12l2 2 4-4"/></svg><span>Cierre</span></button>
+      <button data-tab="conteo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12l2 2 4-4"/></svg><span>Conteo</span></button>
       <button data-tab="productos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5z"/><path d="M3 7.5V16.5L12 21l9-4.5V7.5M12 12v9"/></svg><span>Productos</span></button>
       <button data-tab="reporte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reporte</span></button>
     </nav>
+    <button type="button" id="settingsBtn" class="find-btn" aria-label="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
     <button type="button" id="findBtn" class="find-btn" aria-label="Buscar hoja por número"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg></button>
   </header>
 
@@ -47,19 +48,23 @@
         <div id="draftList"></div>
       </div>
       <div class="stats" id="stats"></div>
+      <div class="card hidden" id="lastCountCard">
+        <div class="toolbar"><h2>Último conteo</h2><button type="button" class="small secondary" id="lastCountAll">Ver conteos</button></div>
+        <div id="lastCount"></div>
+      </div>
       <div class="card hidden" id="sevenCard">
         <h2>Pendientes en SEVEN</h2>
         <p class="hint">Traspasos que aún toca hacer en físico y en el sistema. Márcalos cuando estén listos.</p>
         <div id="sevenList"></div>
       </div>
-      <div class="card" id="lowStockCard">
-        <h2>Stock bajo</h2>
-        <div id="lowStock"></div>
-      </div>
       <div class="card">
         <h2>Movimientos de hoy</h2>
         <div id="todayMovs"></div>
       </div>
+    </section>
+
+    <section id="tab-ajustes" class="hidden">
+      <div class="page-head"><h1>Ajustes</h1></div>
       <div class="card" id="aiCard">
         <h2>Lectura de fotos con IA</h2>
         <div id="aiOff">
@@ -113,8 +118,9 @@
         <p class="hint" style="margin:0 0 8px">Los archivos que subes quedan guardados aquí, por día. Toca uno para ver el detalle o descargarlo.</p>
         <div id="salesFiles"></div>
       </div>
-      <form id="movForm" class="card">
-        <h2>Registrar movimiento</h2>
+      <details class="card fold" data-fold="mano">
+        <summary><h2>Registrar a mano</h2><span class="fold-meta">bajas, daños, compras</span></summary>
+      <form id="movForm">
         <div class="segmented" id="movType">
           <button type="button" data-type="salida" class="active">Salida / venta</button>
           <button type="button" data-type="entrada">Entrada / compra</button>
@@ -138,6 +144,7 @@
         <p class="error" id="movError"></p>
         <p class="ok" id="movOk"></p>
       </form>
+      </details>
       <div class="card">
         <h2>Últimos movimientos</h2>
         <div id="recentMovs"></div>
@@ -207,38 +214,30 @@
       </div>
     </section>
 
-    <section id="tab-cierre" class="hidden">
+    <section id="tab-conteo" class="hidden">
       <div class="page-head">
-        <h1>Cierre</h1>
-        <button type="button" id="clCsv" class="small">Descargar lista</button>
+        <h1>Conteo</h1>
+        <div class="row"><button type="button" id="clCsv" class="secondary">Lista para contar</button><button type="button" id="countOpen">+ Contar ahora</button></div>
       </div>
-      <div class="card hidden" id="clPendCard">
-        <h2>Pendientes en SEVEN</h2>
-        <p class="hint">Estos traspasos ya cuentan aquí, pero aún no están en SEVEN.</p>
-        <div id="clPend"></div>
+      <div class="card hidden" id="countCard">
+        <div class="toolbar"><h2>Conteo nuevo</h2><button type="button" class="small secondary" id="countClose">Cancelar</button></div>
+        <p class="hint">Escribe lo que hay en físico. Lo que dejes vacío no se toca. Al guardar, el inventario queda igual a lo que contaste y el conteo queda guardado abajo.</p>
+        <input id="countSearch" type="search" placeholder="Buscar producto">
+        <div id="countList"></div>
+        <div class="count-bar"><span id="countSummary">Nada contado aún</span><button type="button" id="countSave" disabled>Guardar conteo</button></div>
+        <p class="error" id="countError"></p>
       </div>
-      <div class="card">
-        <div class="toolbar">
-          <h2>Lo que debe haber</h2>
-          <input id="clSearch" type="search" placeholder="Buscar">
-        </div>
-        <label class="check"><input type="checkbox" id="clHideZero" checked> Ocultar los que están en 0</label>
-        <div id="clList"></div>
+      <div class="card" id="countsCard">
+        <h2>Mis conteos</h2>
+        <p class="hint">Toca uno para ver producto por producto lo que había en el sistema, lo que contaste y la diferencia.</p>
+        <div id="countsList"></div>
       </div>
     </section>
 
     <section id="tab-productos" class="hidden">
       <div class="page-head">
         <h1>Productos</h1>
-        <div class="row"><button type="button" id="auditOpen" class="secondary">Revisar datos</button><button type="button" id="countOpen" class="secondary">Conteo rápido</button><button id="newProduct">+ Nuevo producto</button></div>
-      </div>
-      <div class="card hidden" id="countCard">
-        <div class="toolbar"><h2>Conteo rápido</h2><button type="button" class="small secondary" id="countClose">Cerrar</button></div>
-        <p class="hint">Escribe lo que hay en físico. Lo que dejes vacío no se toca. Al guardar, el inventario queda igual a lo que contaste.</p>
-        <input id="countSearch" type="search" placeholder="Buscar producto">
-        <div id="countList"></div>
-        <div class="count-bar"><span id="countSummary">Nada contado aún</span><button type="button" id="countSave" disabled>Guardar conteo</button></div>
-        <p class="ok" id="countOk"></p><p class="error" id="countError"></p>
+        <div class="row"><button type="button" id="auditOpen" class="secondary">Revisar datos</button><button id="newProduct">+ Nuevo producto</button></div>
       </div>
       <input id="productSearch" type="search" placeholder="Buscar producto" class="search">
       <p class="warn hidden" id="noPriceWarn"></p>
@@ -297,8 +296,8 @@
         <summary><h2>Día a día</h2></summary>
         <div id="reportDays"></div>
       </details>
-      <details class="card fold" data-fold="cierres">
-        <summary><h2>Cierres del mes</h2></summary>
+      <details class="card fold" data-fold="conteos" open>
+        <summary><h2>Conteos del mes</h2></summary>
         <div id="reportClosings"></div>
       </details>
       <details class="card fold" data-fold="hojas">
@@ -328,6 +327,7 @@
   </dialog>
 </div>
 
+<dialog id="countDialog" class="sheet-dialog"><div id="countDialogBody"></div></dialog>
 <dialog id="trSheet" class="sheet-dialog"><div id="trSheetBody"></div></dialog>
 <dialog id="resetDialog" class="pv-dialog"><form id="resetForm" method="dialog">
   <h2>Empezar de cero</h2>
