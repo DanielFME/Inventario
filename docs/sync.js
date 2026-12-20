@@ -73,7 +73,7 @@
     if (!confirm('¿Desconectar este equipo? Tus datos se quedan aquí y en la nube, pero dejan de sincronizarse.')) return;
     await S.disconnect(); render();
   });
-  $('#syncChip').addEventListener('click', () => { openTab('inicio'); $('#syncCard').scrollIntoView({ block: 'center' }); });
+  $('#syncChip').addEventListener('click', () => { openTab('ajustes'); navPush({ tab: 'ajustes' }); $('#syncCard').scrollIntoView({ block: 'center' }); });
   // Borrar movimientos y empezar de cero
   $('#resetBtn').addEventListener('click', () => { $('#resetForm').reset(); $('#resetError').textContent = ''; $('#resetDialog').showModal(); });
   $('#resetCancel').addEventListener('click', () => $('#resetDialog').close());
